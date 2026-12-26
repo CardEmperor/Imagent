@@ -246,7 +246,7 @@ class Workbench:
         v = year.need("shares", "net_profit", "eps")
         if v["eps"] and not 1 / 1.5 < v["net_profit"] / v["shares"] / v["eps"] < 1.5:
             raise FinancialsError(
-                f"net_profit / shares is {v['net_profit'] / v['shares']:,.2f} but the reported EPS is {v['eps']:,.2f}, "
+                f"net_profit / shares is {v['net_profit'] / v['shares']:,.4g} but the reported EPS is {v['eps']:,.2f}, "
                 "so the share count is wrong. Record the number of shares, not the share capital in rupees, "
                 f"with its unit; about {v['net_profit'] / v['eps']:,.2f} crore shares are expected")
         priced = date.fromisoformat(q["date"])

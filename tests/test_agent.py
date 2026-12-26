@@ -131,10 +131,10 @@ def test_share_capital_is_not_taken_for_a_share_count(bench):
         bench.set_discount_rate(**RATE[1])
 
 
-def test_an_unreadable_reply_does_not_end_the_run(bench, monkeypatch):
+def test_a_loading_server_or_unreadable_reply_does_not_end_the_run(bench, monkeypatch):
     monkeypatch.setattr("time.sleep", lambda s: None)
-    requests = replay(bench, [{"http": 500}] * 3 + [[RECORD], [RATE], CASES, [SUBMIT]])
-    assert bench.submission and "not submitted yet" in requests[3]["messages"][-1]["content"]
+    requests = replay(bench, [{"http": 503}] * 9 + [{"http": 500}] * 3 + [[RECORD], [RATE], CASES, [SUBMIT]])
+    assert bench.submission and "not submitted yet" in requests[12]["messages"][-1]["content"]
 
 
 def test_fit_drops_the_oldest_results_first():
