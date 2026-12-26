@@ -3,13 +3,14 @@ from datetime import date
 
 import pytest
 
-from valuation_agent.agent import AgentError, run
+from valuation_agent.agent import AgentError, fit, run
+from valuation_agent.llm import ChatModel, LLMError
 from valuation_agent.nse import CorporateAction
 from valuation_agent.output import markdown, record
 from valuation_agent.reports import Report, ReportStore
 from valuation_agent.tools import Workbench
 
-from scripted import scripted_client
+from scripted import scripted_model
 
 PAGE = """Consolidated Statement of Profit and Loss
 Revenue 10,000 9,000  Other income 200  Finance cost 100  Profit before tax 2,100
@@ -65,16 +66,20 @@ SUBMIT = ("submit_valuation", {"bear_weight": .25, "base_weight": .5, "bull_weig
                                "thesis": "Growth.", "risks": ["Demand"], "data_gaps": []})
 
 
-def tool_results(request):
-    return [b for b in request["messages"][-1]["content"] if b["type"] == "tool_result"]
+def replay(bench, turns, **options):
+    requests = []
+    with scripted_model(turns, requests) as model:
+        run(bench, model, **options)
+    return requests
+
+
+def results(request):
+    return [m["content"] for m in request["messages"] if m["role"] == "tool"]
 
 
 def test_full_run_writes_a_report(bench):
-    requests = []
-    run(bench, client=scripted_client([[RECORD], [RATE], CASES, [("run_multiples", {"index": "Nifty IT"})], [SUBMIT],
-                                       "Done."], requests))
-    assert not any(r.get("is_error") for q in requests[1:] for r in tool_results(q))
-    assert all(q["fallbacks"] == "default" and "thread" not in q for q in requests)
+    requests = replay(bench, [[RECORD], [RATE], CASES, [("run_multiples", {"index": "Nifty IT"})], [SUBMIT]])
+    assert not [r for r in results(requests[-1]) if r.startswith("Error")]
     inputs = bench.scenarios["base"].inputs
     assert inputs.shares == 200  # 100 crore, doubled by the bonus after year end
     assert inputs.distributions_per_share == 2  # Rs 4 before the bonus
@@ -86,26 +91,69 @@ def test_full_run_writes_a_report(bench):
     json.dumps(record(bench))
 
 
-def test_failure_after_submission_keeps_the_valuation(bench):
-    run(bench, client=scripted_client([[RECORD], [RATE], CASES, [SUBMIT]], []))  # no turn left to answer with
+def test_unverifiable_figure_goes_back_as_an_error(bench):
+    bad = ("record_financials", {**RECORD[1], "figures": [figure("revenue", "12,345")]})
+    requests = []
+    with pytest.raises(AgentError, match="nothing more to say"), scripted_model([[bad]], requests) as model:
+        run(bench, model)
+    assert "12,345 is not on page 1; it is nowhere" in results(requests[1])[0]
+    assert not bench.financials.years
+
+
+@pytest.mark.parametrize("call,message", [
+    (("record_financials", '{"report": "R1", "year_'), "bad arguments"),
+    (("run_dcf", {"scenario": "best"}), "scenario"),
+    (("get_market_data", {"symbol": "X"}), "symbol"),
+    (("buy_shares", {}), "there is no tool")])
+def test_malformed_calls_are_explained_not_run(bench, call, message):
+    requests = replay(bench, [[call], [RECORD], [RATE], CASES, [SUBMIT]])
+    first = results(requests[1])[0]
+    assert first.startswith("Error") and message in first
+
+
+def test_calls_in_a_cut_off_turn_do_not_run(bench):
+    with pytest.raises(AgentError):
+        replay(bench, [{"stop": "length", "calls": [RECORD]}])
+    assert not bench.financials.years
+
+
+def test_a_model_that_stops_early_is_reminded(bench):
+    requests = replay(bench, ["I will now value it.", [RECORD], [RATE], CASES, [SUBMIT]])
+    assert "not submitted yet" in requests[1]["messages"][-1]["content"]
     assert bench.submission
 
 
-def test_unverifiable_figure_goes_back_as_an_error(bench):
-    requests = []
-    bad = ("record_financials", {**RECORD[1], "figures": [figure("revenue", "12,345")]})
-    with pytest.raises(AgentError, match="gave up"):
-        run(bench, client=scripted_client([[bad], "gave up"], requests))
-    result = tool_results(requests[1])[0]
-    assert result["is_error"] and "12,345 is not on page 1" in json.dumps(result["content"])
-    assert not bench.financials.years
+def test_share_capital_is_not_taken_for_a_share_count(bench):
+    figures = [f for f in FIGURES if f["field"] != "shares"] + [figure("shares", "500")]
+    bench.store.get("R1").pages[0] += " Share capital 500"
+    bench.record_financials(**{**RECORD[1], "figures": figures})
+    with pytest.raises(ValueError, match="about 100.00 crore shares"):
+        bench.set_discount_rate(**RATE[1])
 
 
-@pytest.mark.parametrize("reason", ["max_tokens", "refusal"])
-def test_calls_in_a_cut_off_turn_do_not_run(bench, reason):
-    with pytest.raises(AgentError, match=reason):
-        run(bench, client=scripted_client([{"stop": reason, "calls": [RECORD]}], []))
-    assert not bench.financials.years
+def test_an_unreadable_reply_does_not_end_the_run(bench, monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    requests = replay(bench, [{"http": 500}] * 3 + [[RECORD], [RATE], CASES, [SUBMIT]])
+    assert bench.submission and "not submitted yet" in requests[3]["messages"][-1]["content"]
+
+
+def test_fit_drops_the_oldest_results_first():
+    messages = [{"role": "system", "content": "s" * 500}, {"role": "tool", "content": "a" * 1000},
+                {"role": "tool", "content": "b" * 1000}, {"role": "tool", "content": "c" * 1000}]
+    fit(messages, 4000)
+    assert [m["content"][0] for m in messages] == ["s", "a", "b", "c"]
+    fit(messages, 3500)
+    assert [m["content"][0] for m in messages] == ["s", "[", "[", "c"]
+
+
+def test_missing_server_and_model_are_explained():
+    with pytest.raises(LLMError, match="ollama pull"):
+        ChatModel("http://127.0.0.1:9/v1").check()
+    with scripted_model([], []) as model:
+        model.check()
+        model.model = "other"
+        with pytest.raises(LLMError, match="test-model"):
+            model.check()
 
 
 def test_new_figures_discard_old_scenarios(bench):

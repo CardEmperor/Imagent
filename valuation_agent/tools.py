@@ -1,28 +1,26 @@
 """The agent's tools.
 
-Claude picks sources and assumptions. Base-year figures, prices, share counts
+The model picks sources and assumptions. Base-year figures, prices, share counts
 and all arithmetic come from this module, so a valuation can always be traced
 to a page of a report or an NSE file.
 """
 
 from __future__ import annotations
 
-import functools
-import json
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from anthropic import beta_tool
-from anthropic.lib.tools import ToolError
 from pydantic import BaseModel
 
 from . import models
 from .financials import FIELDS, Financials, FinancialsError
+from .llm import Tool
 from .models import DCFInputs, ExcessReturnInputs
 from .nse import NSE, NSEError, dividends_since, share_factor
-from .reports import ReportError, ReportStore, fetch, page_links
+from .reports import Report, ReportError, ReportStore, fetch, page_links
 
 Unit = Literal["crore", "lakh", "million", "billion", "thousand", "unit"]
 Field = Literal[tuple(FIELDS)]
@@ -35,6 +33,22 @@ class Figure(BaseModel):
     page: int
     unit: Unit | None = None
     subtract: bool = False
+
+
+REQUIRED = {
+    "run_dcf": ("revenue", "other_income", "profit_before_tax", "finance_costs", "tax", "net_profit", "eps", "shares",
+                "equity", "cash", "borrowings", "lease_liabilities", "investments"),
+    "run_excess_return": ("net_profit", "eps", "shares", "equity"),
+}
+
+# Where to look first in a report.
+STATEMENTS = {
+    "profit_and_loss": ("consolidated statement of profit and loss", "consolidated profit and loss account",
+                        "statement of profit and loss", "profit and loss account"),
+    "balance_sheet": ("consolidated balance sheet", "balance sheet"),
+    "cash_flow": ("consolidated statement of cash flows", "consolidated cash flow statement",
+                  "statement of cash flows", "cash flow statement"),
+}
 
 
 @dataclass
@@ -58,6 +72,7 @@ class Workbench:
     discount: dict | None = None
     scenarios: dict[str, Scenario] = field(default_factory=dict)
     multiples: list[dict] = field(default_factory=list)
+    risk_free_rate: float | None = None  # set by the user, overrides the estimate
     submission: dict | None = None
 
     # ---- market data
@@ -85,6 +100,12 @@ class Workbench:
             index: NSE index name, e.g. "Nifty IT", "Nifty Bank", "Nifty FMCG", "Nifty 50".
         """
         return self.nse.index_ratios(index)
+
+    def get_government_yield(self) -> dict:
+        """Yield on Government of India bonds of about 10 years, for the risk-free rate."""
+        if self.risk_free_rate is not None:
+            return {"yield": self.risk_free_rate, "source": "given by the user"}
+        return self.nse.government_yield()
 
     # ---- documents
 
@@ -115,11 +136,12 @@ class Workbench:
         """Download a report (PDF, ZIP holding one, or web document) and extract its text. Returns the report id.
 
         Args:
-            url: Its address, from list_filings, list_page_links or a web search.
+            url: Its address from list_filings or list_page_links.
         """
         session = self.nse.session if "nseindia." in url else None
         report = self.store.open(url, session)
-        return {"report": report.id, "pages": len(report.pages), "first_page": report.page(1)[:600]}
+        return {"report": report.id, "pages": len(report.pages), "first_page": report.page(1)[:600],
+                "likely_pages": likely_pages(report)}
 
     def search_report(self, report: str, query: str) -> list[dict]:
         """Find pages of an open report. Matches words, so use the terms a report would print.
@@ -152,17 +174,21 @@ class Workbench:
         if not source.is_pdf:
             raise FinancialsError("record full-year figures from an annual report PDF; "
                                   "use quarterly filings and web pages only to inform assumptions")
-        self.financials.record(
+        problems = self.financials.record(
             source, date.fromisoformat(year_end), basis, unit,
             [f if isinstance(f, dict) else f.model_dump() for f in figures])
         # A changed base makes earlier runs stale.
         self.scenarios.clear()
         self.multiples.clear()
-        return self.summary()
+        missing = {}
+        if self.financials.years:
+            have = self.financials.latest().values
+            missing = {kind: [f for f in fields if f not in have] for kind, fields in REQUIRED.items()}
+        return {"not_recorded": problems, "still_needed_for_the_latest_year": missing, **self.summary()}
 
     record_financials.__doc__ = """Store one year's figures from an open report. Each is checked against the cited page.
 
-        Nothing is stored if any figure is not on its page. To add lines up, repeat the field in one
+        Figures that are not on their page are refused and listed; the rest are stored. To add lines up, repeat the field in one
         call: borrowings = current + non-current. A later call replaces a field. The prior-year column
         of a report can be recorded as its own year. Returns derived ratios and warnings.
 
@@ -217,6 +243,12 @@ class Workbench:
     def _per_share_basis(self) -> dict:
         """Share count, dividends and time between the balance sheet and the price."""
         year, q = self.financials.latest(), self._quote()
+        v = year.need("shares", "net_profit", "eps")
+        if v["eps"] and not 1 / 1.5 < v["net_profit"] / v["shares"] / v["eps"] < 1.5:
+            raise FinancialsError(
+                f"net_profit / shares is {v['net_profit'] / v['shares']:,.2f} but the reported EPS is {v['eps']:,.2f}, "
+                "so the share count is wrong. Record the number of shares, not the share capital in rupees, "
+                f"with its unit; about {v['net_profit'] / v['eps']:,.2f} crore shares are expected")
         priced = date.fromisoformat(q["date"])
         actions = self.nse.corporate_actions(self.symbol)
         factor = share_factor(actions, year.end, priced)
@@ -225,7 +257,7 @@ class Workbench:
         elapsed = (priced - year.end).days / 365.25
         if elapsed < 0:
             raise FinancialsError(f"the latest balance sheet ({year.end}) is after the price date ({priced})")
-        return {"shares": year.need("shares")["shares"] * factor, "share_factor": factor,
+        return {"shares": v["shares"] * factor, "share_factor": factor,
                 "dividends": dividends_since(actions, year.end, priced),
                 "years_elapsed": elapsed, "unadjusted_events": other}
 
@@ -234,13 +266,15 @@ class Workbench:
         """Set the cost of equity (CAPM) and WACC. Weights use NSE market cap and recorded borrowings and leases.
 
         Args:
-            risk_free_rate: Current 10-year Government of India bond yield, as a decimal.
+            risk_free_rate: From get_government_yield, as a decimal.
             equity_risk_premium: Premium for Indian equities over that yield, as a decimal.
             beta: Usually the adjusted beta from get_price_risk.
             pre_tax_cost_of_debt: As a decimal.
             tax_rate: Marginal rate, e.g. 0.2517 under section 115BAA.
             rationale: Where each input came from, with dates or URLs.
         """
+        if self.risk_free_rate is not None and abs(risk_free_rate - self.risk_free_rate) > 1e-6:
+            raise FinancialsError(f"the user set the risk-free rate to {self.risk_free_rate}")
         for name, x, low, high in (("risk_free_rate", risk_free_rate, .03, .12),
                                    ("equity_risk_premium", equity_risk_premium, .02, .12),
                                    ("beta", beta, .2, 3), ("pre_tax_cost_of_debt", pre_tax_cost_of_debt, .03, .25),
@@ -357,6 +391,13 @@ class Workbench:
         self.multiples = [m for m in self.multiples if m["index"] != out["index"]] + [out]
         return out
 
+    def review_progress(self) -> dict:
+        """What has been recorded so far: figures, discount rate and scenario values. Use it if you lose track."""
+        out = {"open_reports": {r.id: r.url for r in self.store.opened()}, "discount_rate": self.discount,
+               "scenarios": {n: round(s.result.value_per_share, 1) for n, s in self.scenarios.items()},
+               "multiples_done": [m["index"] for m in self.multiples]}
+        return {**self.summary(), **out}
+
     def submit_valuation(self, bear_weight: float, base_weight: float, bull_weight: float, business: str,
                          thesis: str, risks: list[str], data_gaps: list[str]) -> str:
         """Finish. The written report's tables are filled in from the recorded figures and model runs.
@@ -382,7 +423,21 @@ class Workbench:
         self.submission = {"weights": weights, "business": business, "thesis": thesis, "risks": risks,
                            "data_gaps": data_gaps,
                            "value_per_share": sum(w * x for w, x in zip(weights.values(), values))}
-        return "Submitted. The report is written; reply with one sentence."
+        return "Submitted."
+
+
+def likely_pages(report: Report) -> dict[str, list[int]]:
+    out = {}
+    for name, titles in STATEMENTS.items():
+        for title in titles:
+            if pages := [h["page"] for h in report.search(title) if h["heading"]][:3]:
+                out[name] = pages
+                break
+    out["share_count"] = [n for n, text in enumerate(report.pages, 1)
+                          if re.search(r"at the end of the (?:year|period)|outstanding at the end", text, re.I)
+                          and re.search(r"number of (?:equity )?shares", text, re.I)
+                          and re.search(r"\d,\d{2,3},\d{2,3}", text)][:4]
+    return out
 
 
 def invested_capital(v: dict[str, float]) -> float:
@@ -390,31 +445,15 @@ def invested_capital(v: dict[str, float]) -> float:
             + v.get("lease_liabilities", 0) - v.get("cash", 0) - v.get("investments", 0))
 
 
-TOOLS = ("get_market_data", "get_price_risk", "get_index_multiples", "list_filings", "list_page_links",
+TOOLS = ("get_market_data", "get_price_risk", "get_government_yield", "get_index_multiples", "list_filings", "list_page_links",
          "open_report", "search_report", "read_report_pages", "record_financials", "set_discount_rate",
-         "run_dcf", "run_excess_return", "run_multiples", "submit_valuation")
+         "run_dcf", "run_excess_return", "run_multiples", "review_progress", "submit_valuation")
 
 EXPECTED_ERRORS = (NSEError, ReportError, ValueError)
 
 
-def build_tools(bench: Workbench, on_call=lambda name, arguments: None) -> list:
-    """Wrap the workbench's methods for the SDK's tool runner."""
-
-    def wrap(name: str):
-        method = getattr(bench, name)
-
-        @functools.wraps(method)
-        def tool(**arguments):
-            on_call(name, arguments)
-            try:
-                result = method(**arguments)
-            except EXPECTED_ERRORS as e:
-                raise ToolError(str(e)) from e
-            return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
-
-        return beta_tool(tool, eager_input_streaming=True)
-
-    return [wrap(name) for name in TOOLS]
+def build_tools(bench: Workbench) -> dict[str, Tool]:
+    return {name: Tool(getattr(bench, name)) for name in TOOLS}
 
 
 def workbench(symbol: str, cache_dir: Path) -> Workbench:

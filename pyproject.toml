@@ -5,9 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "valuation-agent"
 version = "0.1.0"
-description = "Values NSE-listed companies from NSE data and company reports"
+description = "Values and forecasts NSE-listed companies with open-weight models and NSE data"
 requires-python = ">=3.11"
-dependencies = ["anthropic>=2.25,<3", "beautifulsoup4>=4.12", "pydantic>=2.7", "pypdfium2>=4.30", "requests>=2.32"]
+dependencies = ["beautifulsoup4>=4.12", "numpy>=1.26", "pydantic>=2.7", "pypdfium2>=4.30", "requests>=2.32", "scikit-learn>=1.5"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

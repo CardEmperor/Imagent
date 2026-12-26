@@ -33,6 +33,10 @@ class NSEError(RuntimeError):
     pass
 
 
+FACE_VALUE_CHANGE = re.compile(
+    r"(?:from|frm|split)\s*r[se]\.?\s*([\d.]+).*?to\s*r[se]\.?\s*([\d.]+)(?:\s*/-)?(?:\s*per\s*(?:equity\s*)?share)?")
+
+
 @dataclass(frozen=True)
 class CorporateAction:
     ex_date: date
@@ -43,11 +47,11 @@ class CorporateAction:
         """Shares after / shares before: 2.0 for a 1:1 bonus or a split from 10 to 5."""
         factor = 1.0
         text = self.purpose.lower()
-        if "bonus" in text and "debenture" not in text:
-            if m := re.search(r"bonus\D*?(\d+)\s*:\s*(\d+)", text):
-                factor *= (int(m[1]) + int(m[2])) / int(m[2])
-        if "split" in text or "sub-division" in text or "consolidation" in text:
-            if m := re.search(r"from\s*r[se]\.?\s*([\d.]+).*?to\s*r[se]\.?\s*([\d.]+)", text):
+        # Bonus preference shares and debentures leave the number of equity shares alone.
+        if m := re.search(r"bonus(?!\s*-?\s*(?:ncrps|ncd|pref|\d*\s*deb))\D*?(\d+)\s*:\s*(\d+)", text):
+            factor *= (int(m[1]) + int(m[2])) / int(m[2])
+        if re.search(r"spli?t|sub-?\s*div|consolidation", text) and "reduction" not in text:
+            if m := FACE_VALUE_CHANGE.search(text):
                 old, new = float(m[1].rstrip(".")), float(m[2].rstrip("."))
                 if new > 0:
                     factor *= old / new
@@ -56,11 +60,11 @@ class CorporateAction:
     @property
     def dividend(self) -> float:
         """INR per share; a purpose can combine an interim, a final and a special one."""
-        text = self.purpose.lower()
-        if "dividend" not in text:
+        text = FACE_VALUE_CHANGE.sub("", self.purpose.lower())
+        if not re.search(r"\bdiv(?:idend)?\b", text):
             return 0.0
         return sum(float(a) for a in re.findall(
-            r"(?:rs\.?|re\.?|₹)\s*(\d+(?:\.\d+)?)(?=\s*(?:/-)?\s*per\s*(?:equity\s*)?sh)", text))
+            r"(?<!premium )(?:rs\.?|re\.?|₹)\s*(\d+(?:\.\d+)?)(?=\s*(?:/-)?\s*per\s*(?:equity\s*)?sh)", text))
 
 
 def _date(text: str) -> date | None:
@@ -70,6 +74,11 @@ def _date(text: str) -> date | None:
         except ValueError:
             pass
     return None
+
+
+def _archive(url: str | None) -> str | None:
+    """NSE's archive answers on two domains; use one, so that a file is cached once."""
+    return url and url.replace("https://nsearchives.nseindia.in", ARCHIVES)
 
 
 def _number(text: str | None) -> float | None:
@@ -188,6 +197,29 @@ class NSE:
                 "series": row["SctySrs"], "date": day.isoformat(), "close": float(row["ClsPric"]),
                 "traded_value_cr": round(float(row["TtlTrfVal"]) / 1e7, 2)}
 
+    def government_yield(self) -> dict:
+        """Turnover-weighted yield of the 8 to 12-year government bonds traded on NSE.
+
+        The file gives a bond's year of maturity but not its coupon dates, so maturity is taken as
+        mid-year and half a coupon as accrued. That can move the result by about 0.2 points.
+        """
+        day, rows, _ = self.trading_day(self.today)
+        found = []
+        for r in rows:
+            m = re.fullmatch(r"GOI LOAN\s+(\d+(?:\.\d+)?)%\s+(\d{4})", r.get("FinInstrmNm", ""))
+            if r["SctySrs"] != "GS" or not m:
+                continue
+            coupon, years = float(m[1]), int(m[2]) + 0.5 - (day.year + day.timetuple().tm_yday / 365)
+            if 8 <= years <= 12:
+                clean = float(r["ClsPric"]) - coupon / 4
+                found.append((bond_yield(clean, coupon, years), float(r["TtlTrfVal"]), r["TckrSymb"]))
+        if not found:
+            raise NSEError(f"no 8 to 12-year government bond traded on NSE on {day}; pass --risk-free-rate")
+        total = sum(value for _, value, _ in found)
+        return {"yield": round(sum(y * v for y, v, _ in found) / total, 4), "date": day.isoformat(),
+                "bonds": {s: round(y, 4) for y, _, s in found},
+                "source": "estimated from government bonds traded on NSE, to within about 0.2 points"}
+
     def index_ratios(self, name: str) -> dict:
         """P/E, P/B and yield now, with the range over month-ends of the last three years."""
         day, _, rows = self.trading_day(self.today)
@@ -276,7 +308,7 @@ class NSE:
 
     def annual_reports(self, symbol: str) -> list[dict]:
         data = self._api("annual-reports", index="equities", symbol=symbol.upper())
-        return [{"from": r.get("fromYr"), "to": r.get("toYr"), "url": r.get("fileName")}
+        return [{"from": r.get("fromYr"), "to": r.get("toYr"), "url": _archive(r.get("fileName"))}
                 for r in data.get("data", [])]
 
     def result_filings(self, symbol: str) -> list[dict]:
@@ -284,8 +316,19 @@ class NSE:
         data = self._api("integrated-filing-results", index="equities", symbol=symbol.upper(),
                          type="Integrated Filing- Financials", page=1, size=20, period_ended="all")
         return [{"quarter_end": r.get("qe_Date"), "basis": r.get("consolidated"),
-                 "audited": r.get("audited"), "url": r.get("ixbrl")}
+                 "audited": r.get("audited"), "url": _archive(r.get("ixbrl"))}
                 for r in data.get("data", [])]
+
+
+def bond_yield(clean_price: float, coupon: float, years: float) -> float:
+    """Annual yield, compounded half-yearly, of a bond with face value 100."""
+    low, high = 0.0, 0.5
+    for _ in range(60):
+        y = (low + high) / 2
+        discount = (1 + y / 2) ** (-2 * years)
+        price = coupon * (1 - discount) / y + 100 * discount
+        low, high = (y, high) if price > clean_price else (low, y)
+    return (low + high) / 2
 
 
 def share_factor(actions: list[CorporateAction], after: date, until: date) -> float:
