@@ -54,7 +54,8 @@ class ChatModel:
     def reply(self, messages: list[dict], tools: list[dict]) -> tuple[dict, str]:
         """The assistant's message and why it stopped."""
         body = {"model": self.model, "messages": messages, "tools": tools, "temperature": 0.2}
-        for attempt in range(3):
+        attempt, loading_until = 0, time.monotonic() + 600
+        while attempt < 3:
             try:
                 r = self.session.post(f"{self.url}/chat/completions", json=body, timeout=(15, self.timeout))
             except requests.ConnectionError as e:
@@ -68,12 +69,16 @@ class ChatModel:
                     self.tokens["input"] += usage.get("prompt_tokens") or 0
                     self.tokens["output"] += usage.get("completion_tokens") or 0
                     return data["choices"][0]["message"], data["choices"][0].get("finish_reason") or ""
+                if r.status_code == 503 and time.monotonic() < loading_until:  # still loading the model
+                    time.sleep(5)
+                    continue
                 kind = BadReply if r.status_code == 500 else LLMError
                 error = kind(f"the model server returned HTTP {r.status_code}: {r.text[:500]}")
                 if r.status_code < 500 and r.status_code != 429:
                     raise error
-            if attempt < 2:
-                time.sleep(2 * (attempt + 1))
+            attempt += 1
+            if attempt < 3:
+                time.sleep(2 * attempt)
         raise error
 
 

@@ -124,6 +124,8 @@ class Financials:
                 failed.add(name)
                 continue
             item_unit = item.get("unit") or unit
+            if name == "shares" and abs(number) * CRORE_PER_UNIT[item_unit] > 1e5:
+                item_unit = "unit"  # no company has a lakh crore shares: this is a plain count
             if name != "eps":
                 number *= CRORE_PER_UNIT[item_unit]
             if name in MAGNITUDES:

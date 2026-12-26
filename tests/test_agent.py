@@ -131,10 +131,10 @@ def test_share_capital_is_not_taken_for_a_share_count(bench):
         bench.set_discount_rate(**RATE[1])
 
 
-def test_an_unreadable_reply_does_not_end_the_run(bench, monkeypatch):
+def test_a_loading_server_or_unreadable_reply_does_not_end_the_run(bench, monkeypatch):
     monkeypatch.setattr("time.sleep", lambda s: None)
-    requests = replay(bench, [{"http": 500}] * 3 + [[RECORD], [RATE], CASES, [SUBMIT]])
-    assert bench.submission and "not submitted yet" in requests[3]["messages"][-1]["content"]
+    requests = replay(bench, [{"http": 503}] * 9 + [{"http": 500}] * 3 + [[RECORD], [RATE], CASES, [SUBMIT]])
+    assert bench.submission and "not submitted yet" in requests[12]["messages"][-1]["content"]
 
 
 def test_fit_drops_the_oldest_results_first():
@@ -173,3 +173,14 @@ def test_guards(bench):
         bench.run_dcf(**{**CASES[0][1], "terminal_growth": .08})
     with pytest.raises(ValueError, match="run these scenarios"):
         bench.submit_valuation(**SUBMIT[1])
+
+
+def test_doubtful_choices_are_flagged(bench):
+    bench.store.get("R1").pages[0] += " Exceptional item 50"
+    bench.record_financials(**RECORD[1])
+    bench.set_discount_rate(**RATE[1])
+    out = bench.run_dcf(**{**CASES[1][1], "target_ebit_margin": .25})
+    assert [any(w in c for c in out["cautions"]) for w in ("one year", "exceptional", "25.0% from 20.0%")] == [True] * 3
+    bench.record_financials(**{**RECORD[1], "year_end": "2025-03-31"})
+    bench.record_financials(**{**RECORD[1], "figures": [figure("exceptional_items", "50", subtract=True)]})
+    assert bench.cautions() == []

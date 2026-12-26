@@ -65,8 +65,10 @@ The code does all the arithmetic.
 - **Banks, NBFCs, insurers:** excess returns on book equity.
 - The value is rolled forward to the price date, less dividends paid since, on today's share count after any split or bonus.
 
-A small model makes weaker assumptions than a large one and may miss notes in the accounts. Read its reasons, not just the
-value, and use the largest model your hardware runs well. A GPU makes a large difference.
+**Choose the model with care.** In a full test on Infosys, gpt-oss-20b found the right pages and every figure it recorded was in the
+report. But it assumed margins well above anything the company has reported, skipped an exceptional charge and got a
+unit wrong in its prose. The report now flags the kinds of slip that code can detect, at the top. Treat a small model's valuation as a
+first draft, and use the largest model your hardware runs well. That test took about 50 minutes on a 4-core CPU; use a GPU.
 
 ## Where the data comes from
 

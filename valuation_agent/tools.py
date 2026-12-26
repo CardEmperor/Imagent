@@ -246,7 +246,7 @@ class Workbench:
         v = year.need("shares", "net_profit", "eps")
         if v["eps"] and not 1 / 1.5 < v["net_profit"] / v["shares"] / v["eps"] < 1.5:
             raise FinancialsError(
-                f"net_profit / shares is {v['net_profit'] / v['shares']:,.2f} but the reported EPS is {v['eps']:,.2f}, "
+                f"net_profit / shares is {v['net_profit'] / v['shares']:,.4g} but the reported EPS is {v['eps']:,.2f}, "
                 "so the share count is wrong. Record the number of shares, not the share capital in rupees, "
                 f"with its unit; about {v['net_profit'] / v['eps']:,.2f} crore shares are expected")
         priced = date.fromisoformat(q["date"])
@@ -364,7 +364,26 @@ class Workbench:
         what, implied = models.market_implied(inputs, price)
         return {"scenario": name, "price": price, "upside": round(result.value_per_share / price - 1, 4),
                 f"{what}_implied_by_price": implied and round(implied, 4),
-                "share_and_dividend_adjustments": per_share, "taken_as_zero": self.taken_as_zero(), **out}
+                "share_and_dividend_adjustments": per_share, "taken_as_zero": self.taken_as_zero(),
+                "cautions": self.cautions(), **out}
+
+    def cautions(self) -> list[str]:
+        """Doubtful choices the code can see. Shown to the model as it works, and to the reader."""
+        year, out = self.financials.latest(), []
+        if len(self.financials.years) < 2:
+            out.append("Only one year of figures is recorded, so growth and margins have no history to compare with.")
+        page = next((c for c in year.sources.get("profit_before_tax", [])), None)
+        if page and "exceptional_items" not in year.values and re.search(
+                r"exceptional items?\b", self.store.get(page["report"]).page(page["page"]), re.I):
+            out.append(f"Page {page['page']} mentions exceptional items but none are recorded. If there was a charge or "
+                       "gain, the base-year margin is distorted.")
+        for s in self.scenarios.values():
+            if isinstance(s.inputs, DCFInputs) and s.name != "bull":
+                now, target = s.inputs.ebit_margin, s.inputs.target_ebit_margin
+                if target > now + .02:
+                    out.append(f"The {s.name} case raises the EBIT margin to {target:.1%} from {now:.1%} in the base year. "
+                               "That needs strong evidence.")
+        return out
 
     def taken_as_zero(self) -> list[str]:
         """Balance-sheet lines the equity bridge uses that were never recorded."""

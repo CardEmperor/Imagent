@@ -197,3 +197,10 @@ def test_search_puts_the_statement_above_notes_that_name_it():
 def test_bond_yield():
     assert bond_yield(100, 7, 10) == pytest.approx(.07)
     assert bond_yield(95, 7, 10) > .07
+
+
+def test_a_plain_share_count_in_a_crore_statement():
+    f = Financials()
+    f.record(Report("R", "x", ["Shares 412,01,08,168"]), FY, "consolidated", "crore",
+             [{"field": "shares", "printed": "412,01,08,168", "page": 1}])
+    assert f.latest().values["shares"] == pytest.approx(412.0108168)
