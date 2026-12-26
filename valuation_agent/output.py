@@ -33,8 +33,12 @@ def markdown(b: Workbench) -> str:
         f"**Weighted value ₹{value:,.0f} per share, against a close of ₹{price:,.2f} on {q['date']} "
         f"({value / price - 1:+.0%}).** Range ₹{cases[0].result.value_per_share:,.0f} to "
         f"₹{cases[2].result.value_per_share:,.0f}.",
-        s["business"], s["thesis"], "## Scenarios",
     ]
+    if cautions := b.cautions():
+        out.append("**Check before relying on this:**\n\n" + bullets(cautions))
+    out += [s["business"], s["thesis"],
+            "_The text above and the reasons below are the language model's own words and are not checked, numbers "
+            "included. The tables are calculated by code._", "## Scenarios"]
     rows = [["Value per share"] + [f"₹{c.result.value_per_share:,.0f}" for c in cases],
             ["Against the price"] + [f"{c.result.value_per_share / price - 1:+.0%}" for c in cases],
             ["Weight"] + [f"{s['weights'][c.name]:.0%}" for c in cases]]

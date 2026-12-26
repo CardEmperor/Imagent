@@ -173,3 +173,14 @@ def test_guards(bench):
         bench.run_dcf(**{**CASES[0][1], "terminal_growth": .08})
     with pytest.raises(ValueError, match="run these scenarios"):
         bench.submit_valuation(**SUBMIT[1])
+
+
+def test_doubtful_choices_are_flagged(bench):
+    bench.store.get("R1").pages[0] += " Exceptional item 50"
+    bench.record_financials(**RECORD[1])
+    bench.set_discount_rate(**RATE[1])
+    out = bench.run_dcf(**{**CASES[1][1], "target_ebit_margin": .25})
+    assert [any(w in c for c in out["cautions"]) for w in ("one year", "exceptional", "25.0% from 20.0%")] == [True] * 3
+    bench.record_financials(**{**RECORD[1], "year_end": "2025-03-31"})
+    bench.record_financials(**{**RECORD[1], "figures": [figure("exceptional_items", "50", subtract=True)]})
+    assert bench.cautions() == []
