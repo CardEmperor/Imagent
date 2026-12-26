@@ -6,7 +6,7 @@ import pytest
 from valuation_agent.financials import Financials, FinancialsError, appears_on_page, parse_number
 from valuation_agent.models import (DCFInputs, ExcessReturnInputs, ValuationError, dcf,
                                     excess_return, growth_path, market_implied, sensitivity)
-from valuation_agent.nse import CorporateAction, dividends_since, share_factor
+from valuation_agent.nse import CorporateAction, bond_yield, dividends_since, share_factor
 from valuation_agent.reports import Report, ReportError, fetch, html_pages, page_links
 
 BASE = DCFInputs(revenue=1000, ebit_margin=.2, debt=100, cash_and_investments=50,
@@ -96,30 +96,32 @@ FY = date(2026, 3, 31)
 
 def test_record_sums_and_scales():
     f = Financials()
-    y = f.record(REPORT, FY, "consolidated", "lakh", [
+    f.record(REPORT, FY, "consolidated", "lakh", [
         {"field": "revenue", "printed": "1,000", "page": 2},
         {"field": "borrowings", "printed": "200", "page": 2},
         {"field": "borrowings", "printed": "300", "page": 2}])
-    assert y.values == pytest.approx({"revenue": 10, "borrowings": 5})
+    assert f.latest().values == pytest.approx({"revenue": 10, "borrowings": 5})
 
 
-def test_record_is_all_or_nothing():
+def test_bad_figures_are_refused_and_good_ones_kept():
     f = Financials()
-    with pytest.raises(FinancialsError, match="not on page 1"):
-        f.record(REPORT, FY, "consolidated", "lakh", [
-            {"field": "revenue", "printed": "1,000", "page": 2},
-            {"field": "borrowings", "printed": "200", "page": 1}])
-    assert not f.years
+    problems = f.record(REPORT, FY, "consolidated", "lakh", [
+        {"field": "revenue", "printed": "1,000", "page": 2},
+        {"field": "borrowings", "printed": "200", "page": 2},
+        {"field": "borrowings", "printed": "300", "page": 1},
+        {"field": "cash", "printed": "777", "page": 2}])
+    assert set(f.latest().values) == {"revenue"}  # half a sum is not kept
+    assert "it is on 2" in problems[0] and "nowhere in this report" in problems[1]
 
 
 def test_unit_mistake_is_flagged():
     f = Financials()
     r = Report("R", "x", ["Profit 5,000 Shares 100 EPS 0.50"])
-    y = f.record(r, FY, "consolidated", "crore", [
+    f.record(r, FY, "consolidated", "crore", [
         {"field": "net_profit", "printed": "5,000", "page": 1},
         {"field": "shares", "printed": "100", "page": 1},
         {"field": "eps", "printed": "0.50", "page": 1}])
-    assert "EPS" in f.checks(y)[0]
+    assert "EPS" in f.checks(f.latest())[0]
 
 
 @pytest.mark.parametrize("purpose,factor,dividend", [
@@ -130,6 +132,13 @@ def test_unit_mistake_is_flagged():
     ("Interim Dividend - Rs 21 Per Share", 1, 21),
     ("Dividend - Rs 20 Per Share/Special Dividend - Rs 8.50 Per Share", 1, 28.5),
     ("Annual General Meeting/Dividend - Re 0.50 Per Share", 1, .5),
+    ("Fv Splt Frm Rs 10 To Re 1", 10, 0),
+    ("Bonus 1:1/Face Value Split (Sub-Division) - From Rs 10/- Per Share To Rs 5/- Per Share", 4, 0),
+    ("Dividend - Rs 10 Per Share/Face Value Split (Sub-Division) - From Rs 10/- Per Share To Re 1/- Per Share", 10, 10),
+    ("Interim Div - Rs 6/- Per Share", 1, 6),
+    ("Scheme Of Arrangement - Bonus Ncrps 4:1", 1, 0),
+    ("Scheme Of Arrangement - Bonus Debentures 1:1", 1, 0),
+    ("Consolidation Of Equity Shares From Re 1 Per Share To Rs 10 Per Share", .1, 0),
     ("Buy Back", 1, 0)])
 def test_corporate_action_parsing(purpose, factor, dividend):
     a = CorporateAction(date(2026, 6, 1), purpose)
@@ -172,13 +181,19 @@ def test_html_pages_keeps_table_rows_together():
 
 def test_signs_of_charges_and_outflows():
     r = Report("R", "x", ["Exceptional item 1,289 Capex (2,727)"])
-    y = Financials().record(r, FY, "consolidated", "crore", [
+    f = Financials()
+    f.record(r, FY, "consolidated", "crore", [
         {"field": "exceptional_items", "printed": "1,289", "page": 1, "subtract": True},
         {"field": "capex", "printed": "(2,727)", "page": 1}])
-    assert y.values == {"exceptional_items": -1289, "capex": 2727}
+    assert f.latest().values == {"exceptional_items": -1289, "capex": 2727}
 
 
 def test_search_puts_the_statement_above_notes_that_name_it():
     r = Report("R", "x", ["see the\nBalance Sheet for balance sheet detail, balance sheet",
                           "Balance Sheet as at March 31\nTotal assets 1,000 2,000"])
     assert r.search("balance sheet")[0]["page"] == 2
+
+
+def test_bond_yield():
+    assert bond_yield(100, 7, 10) == pytest.approx(.07)
+    assert bond_yield(95, 7, 10) > .07

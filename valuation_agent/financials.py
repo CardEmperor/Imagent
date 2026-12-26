@@ -94,8 +94,10 @@ class Financials:
             raise FinancialsError("no figures recorded yet; use record_financials")
         return self.years[max(self.years)]
 
-    def record(self, report: Report, end: date, basis: str, unit: str, items: list[dict]) -> Year:
-        """Store figures. All or nothing: one unverifiable item rejects the call.
+    def record(self, report: Report, end: date, basis: str, unit: str, items: list[dict]) -> list[str]:
+        """Store the figures that are on their cited pages; return what is wrong with the others.
+
+        A field is stored only if all its lines check out, so a sum is never partial.
 
         Each item is {field, printed, page} with optional `unit` and `subtract`. Repeating a
         field in one call adds the lines up (current + non-current borrowings);
@@ -104,7 +106,7 @@ class Financials:
         year = self.years.get(end)
         if year and year.basis != basis:
             raise FinancialsError(f"{end} is recorded on a {year.basis} basis; do not mix in {basis}")
-        problems, values, sources = [], {}, {}
+        problems, failed, values, sources = [], set(), {}, {}
         for item in items:
             name, printed, page = item["field"], item["printed"], item["page"]
             try:
@@ -112,9 +114,14 @@ class Financials:
                     raise FinancialsError(f"unknown field {name!r}")
                 number = parse_number(printed)
                 if not appears_on_page(printed, report.page(page)):
-                    raise FinancialsError(f"{printed} is not on page {page} of {report.id}")
+                    elsewhere = [n for n, text in enumerate(report.pages, 1) if appears_on_page(printed, text)]
+                    raise FinancialsError(
+                        f"{printed} is not on page {page}; " + (
+                            f"it is on {', '.join(map(str, elsewhere[:8]))}: cite the page of the statement"
+                            if elsewhere else "it is nowhere in this report, so do not use it"))
             except (ValueError, RuntimeError) as e:
                 problems.append(f"{name}: {e}")
+                failed.add(name)
                 continue
             item_unit = item.get("unit") or unit
             if name != "eps":
@@ -128,12 +135,12 @@ class Financials:
                 {"report": report.id, "page": page, "printed": printed,
                  "unit": "INR/share" if name == "eps" else item_unit,
                  "subtracted": bool(item.get("subtract"))})
-        if problems:
-            raise FinancialsError("nothing was recorded. " + "; ".join(problems))
-        year = year or self.years.setdefault(end, Year(end, basis))
-        year.values.update(values)
-        year.sources.update(sources)
-        return year
+        good = {n: v for n, v in values.items() if n not in failed}
+        if good:
+            year = year or self.years.setdefault(end, Year(end, basis))
+            year.values.update(good)
+            year.sources.update({n: sources[n] for n in good})
+        return problems
 
     @staticmethod
     def checks(year: Year) -> list[str]:

@@ -198,6 +198,9 @@ class ReportStore:
             raise ReportError(f"no open report {report_id}; open: {sorted(self._open) or 'none'}")
         return self._open[report_id]
 
+    def opened(self) -> list[Report]:
+        return list(self._open.values())
+
     def _add(self, report: Report) -> Report:
         self._open[report.id] = report
         return report
