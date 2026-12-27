@@ -265,6 +265,7 @@ def test_web_report_from_request_to_download(client):
     assert b"NSE symbol" in client.get("/").data
     job = finish(client, {"symbol": "test"})
     assert job["status"] == "done" and len(job["report"]["cases"]) == 3 and job["report"]["chart"]
+    assert len(job["report"]["performance"]["returns"]) == 4 and job["report"]["performance_chart"]
     for kind, start in (("pdf", b"%PDF"), ("xlsx", b"PK"), ("docx", b"PK")):
         r = client.get(f"/reports/{job['id']}.{kind}")
         assert r.data.startswith(start) and f"TEST_2026-12-24.{kind}" in r.headers["Content-Disposition"]
@@ -278,6 +279,25 @@ def test_web_report_from_request_to_download(client):
 def test_web_refuses_bad_requests(client, body):
     r = client.post("/api/reports", json=body)
     assert r.status_code == 400 and r.get_json()["error"]
+
+
+def test_web_portfolio(client, monkeypatch):
+    monkeypatch.setattr("valuation_agent.snapshot.industries", lambda nse: {"TEST": "Power"})
+    listed = client.get("/api/companies").get_json()
+    assert listed == [{"symbol": "TEST", "name": "Test & Sons Ltd", "price": 100.0}]
+    r = client.post("/api/portfolios", json={"holdings": [{"symbol": "test", "quantity": 10, "cost": 80}]})
+    job = r.get_json()
+    for _ in range(100):
+        job = client.get(f"/api/reports/{job['id']}").get_json()
+        if job["status"] in ("done", "failed"):
+            break
+        time.sleep(.05)
+    assert job["status"] == "done" and "+25.0%" in job["portfolio"]["headline"]
+    f = client.get(f"/reports/{job['id']}.pdf")
+    assert f.data.startswith(b"%PDF") and "portfolio_2026-12-24.pdf" in f.headers["Content-Disposition"]
+    for bad in ({}, {"holdings": []}, {"holdings": [{"symbol": "A", "quantity": -1}]}, []):
+        r = client.post("/api/portfolios", json=bad)
+        assert r.status_code == 400 and r.get_json()["error"]
 
 
 def test_web_needs_json_and_searches_symbols(client):

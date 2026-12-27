@@ -32,14 +32,41 @@ async function request(url, options) {
   return body;
 }
 
-function table(section, rows) {
-  const body = section.querySelector("tbody");
+function fill(body, rows) {
   body.replaceChildren(...rows.map((cells) => {
     const row = document.createElement("tr");
     row.append(...cells.map(([text, className]) => element("td", text, className)));
     return row;
   }));
+}
+
+function table(section, rows) {
+  fill(section.querySelector("tbody"), rows);
   section.querySelector(".scroll").hidden = !rows.length;
+}
+
+const points = (r) => (r.stock === null || r.nifty === null ? "n/a" : (r.stock >= r.nifty ? "+" : "−") + Math.abs((r.stock - r.nifty) * 100).toFixed(0) + " points");
+const signedOr = (x) => (x === null ? "n/a" : signed(x));
+
+function showPerformance(r, chart, symbol) {
+  const p = r.performance;
+  $("performance").hidden = !p;
+  if (!p) return;
+  $("verdict").textContent = p.verdict;
+  $("performance-chart").hidden = !chart;
+  if (chart) {
+    $("performance-chart").src = chart;
+    $("performance-chart").alt = `${symbol} against the Nifty 50${p.sector ? " and the " + p.sector : ""}, each starting at 100. The table below has the returns.`;
+  }
+  const head = document.createElement("tr");
+  head.append(...["Period", symbol, "Nifty 50", ...(p.sector ? [p.sector] : []), "Ahead of the Nifty 50"].map((h, i) => {
+    const cell = element("th", h, i ? "n" : "");
+    cell.scope = "col";
+    return cell;
+  }));
+  $("returns").tHead.replaceChildren(head);
+  fill($("returns").tBodies[0], p.returns.map((x) => [[x.period], [signedOr(x.stock), "n"], [signedOr(x.nifty), "n"], ...(p.sector ? [[signedOr(x.sector), "n"]] : []), [points(x), "n"]]));
+  fill($("indicators").tBodies[0], p.indicators.map(([name, value, meaning]) => [[name], [value, "n"], [meaning]]));
 }
 
 function render(job) {
@@ -62,6 +89,7 @@ function render(job) {
   table($("valuation"), r.cases.map((c) => [
     [c.name[0].toUpperCase() + c.name.slice(1)], [rupees(c.value), "n"], [signed(c.value / r.price - 1), "n"], [c.rationale],
   ]));
+  showPerformance(r, isStatic ? r.performance && `reports/${job.file}_nifty.png?${r.price_date}` : r.performance_chart, job.symbol);
   table($("forecast"), r.forecast.map((f) => [
     [f.date], [rupees(f.price), "n"], [`${rupees(f.low)} to ${rupees(f.high)}`, "n"], [percent(f.chance_of_rise), "n"],
   ]));
@@ -148,6 +176,7 @@ function matching(typed) {
 function openLinked() {
   const symbol = decodeURIComponent(location.hash.slice(1));
   if (symbol) {
+    document.dispatchEvent(new CustomEvent("show-company"));
     $("symbol").value = symbol;
     $("form").requestSubmit();
   }

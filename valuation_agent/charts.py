@@ -12,7 +12,7 @@ matplotlib.use("Agg")
 from matplotlib.dates import ConciseDateFormatter, AutoDateLocator  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
-BLUE, ORANGE, INK, MUTED, GRID = "#257de0", "#f47230", "#191919", "#666666", "#e4e4e4"
+BLUE, ORANGE, AQUA, INK, MUTED, GRID = "#257de0", "#f47230", "#00b894", "#191919", "#666666", "#e4e4e4"
 _lock = threading.Lock()  # matplotlib's font cache is shared
 
 
@@ -63,6 +63,57 @@ def price_and_forecast(prices: list[tuple[date, float]], forecast: list[tuple[da
     ax.xaxis.set_major_formatter(ConciseDateFormatter(locator, show_offset=False))
     ax.set_ylim(bottom=0)
     ax.margins(x=0.01)
+    return _png(fig)
+
+
+def rebased(lines: list[tuple[str, list[tuple[date, float]]]]) -> bytes:
+    """Up to three price histories, each starting at 100. The first is the subject."""
+    fig, ax = _figure(2.9)
+    ends = []
+    for k, (name, prices) in enumerate(lines[:3]):
+        days, values = zip(*prices)
+        values = [100 * x / values[0] for x in values]
+        ax.plot(days, values, color=(BLUE, ORANGE, AQUA)[k], lw=2, solid_capstyle="round", label=name, zorder=4 - k)
+        ends.append((values[-1], days[-1], name))
+    ax.axhline(100, color="#bbbbbb", lw=1, zorder=1)
+    ax.grid(axis="y", color=GRID, lw=.8)
+    low, high = ax.get_ylim()
+    gap, last = (high - low) * .075, None
+    for y, day, name in sorted(ends):  # push close labels apart
+        at = y if last is None else max(y, last + gap)
+        last = at
+        ax.annotate(f"{name} {y:.0f}", (day, at), xytext=(6, 0), textcoords="offset points", va="center", fontsize=8, color=INK)
+    if len(ends) > 1:
+        ax.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=3, frameon=False, fontsize=8, labelcolor=INK, borderaxespad=0)
+    ax.text(1, 1.03, "Start = 100", transform=ax.transAxes, ha="right", fontsize=8, color=MUTED)
+    locator = AutoDateLocator(maxticks=9)
+    ax.xaxis.set_major_locator(locator)
+    ax.xaxis.set_major_formatter(ConciseDateFormatter(locator, show_offset=False))
+    ax.margins(x=0.01)
+    return _png(fig)
+
+
+def shares(rows: list[tuple[str, float, float | None]]) -> bytes:
+    """Each holding's share of the money and of the risk."""
+    fig, ax = _figure(.7 + .46 * len(rows))
+    at = range(len(rows))
+    paired = any(r is not None for _, _, r in rows)
+    height = .34 if paired else .55
+    series = [("Share of the money", [w for _, w, _ in rows], BLUE, -height / 2 - .02 if paired else 0)]
+    if paired:
+        series.append(("Share of the risk", [r or 0 for _, _, r in rows], ORANGE, height / 2 + .02))
+    for label, values, color, shift in series:
+        ax.barh([y + shift for y in at], values, height=height, color=color, label=label)
+        for y, x, (_, _, risk) in zip(at, values, rows):
+            text = "n/a" if color == ORANGE and risk is None else f"{x:.0%}"
+            ax.annotate(text, (max(x, 0), y + shift), xytext=(4, 0), textcoords="offset points", va="center", fontsize=8, color=INK)
+    ax.set_yticks(list(at), [n for n, _, _ in rows], fontsize=8.5, color=INK)
+    ax.invert_yaxis()
+    ax.margins(x=.1)
+    ax.set_xticks([])
+    ax.spines["bottom"].set_visible(False)
+    if paired:
+        ax.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, frameon=False, fontsize=8, labelcolor=INK, borderaxespad=0)
     return _png(fig)
 
 

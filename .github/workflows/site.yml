@@ -26,6 +26,16 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: pip install -e '.[dev]'
       - run: pytest -q
+      - run: node --test tests/holdings.test.js
+      - name: Fetch Python for the browser, which runs the portfolio page
+        run: |
+          curl -fsSL --retry 3 -o pyodide.tar.bz2 "https://github.com/pyodide/pyodide/releases/download/$PYODIDE/pyodide-$PYODIDE.tar.bz2"
+          echo "$PYODIDE_SHA256  pyodide.tar.bz2" | sha256sum --check
+          tar xjf pyodide.tar.bz2
+          pip download --quiet --no-deps --dest pyodide reportlab==5.2.0 python-docx==1.2.0 xlsxwriter==3.3.7
+        env:
+          PYODIDE: "314.0.8"
+          PYODIDE_SHA256: "ce4ac9b450c22b1cee278ddda7c12ee5b83acb1f967d0675fff189be6739e574"
       - name: Keep NSE's files between runs, so each is fetched once
         uses: actions/cache@v4
         with:
@@ -34,10 +44,10 @@ jobs:
           restore-keys: nse-
       - name: Build every report
         if: github.ref == 'refs/heads/main'
-        run: valuation-agent --cache .nse-cache publish --out site
+        run: valuation-agent --cache .nse-cache publish --browser-python pyodide --out site
       - name: Try a few reports
         if: github.ref != 'refs/heads/main'
-        run: valuation-agent --cache .nse-cache publish INFY SBIN 'M&M' TATAINVEST --out site
+        run: valuation-agent --cache .nse-cache publish INFY SBIN 'M&M' TATAINVEST --browser-python pyodide --out site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

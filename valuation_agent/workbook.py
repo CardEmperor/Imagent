@@ -8,10 +8,10 @@ from datetime import date
 import xlsxwriter
 from xlsxwriter.utility import xl_rowcol_to_cell as cell
 
-from . import charts
+from . import charts, performance
 from .documents import CASES, forecast_dates, headline
 from .models import DCFInputs, ExcessReturnInputs
-from .output import DISCLAIMER
+from .rendering import DISCLAIMER
 from .quick import Valuation
 
 DCF_ROWS = [  # field, label, format
@@ -79,6 +79,8 @@ def xlsx(v: Valuation) -> bytes:
             s.write_number(r, 4, x["chance_of_rise"], f["pct"])
         s.merge_range(len(v.forecast) + 2, 0, len(v.forecast) + 7, 7, v.forecast_note, f["wrap"])
         s.freeze_panes(1, 0)
+    if v.performance:
+        _performance(book.add_worksheet("Performance"), f, v)
     if v.prices:
         s = book.add_worksheet("Prices")
         s.set_column(0, 1, 16)
@@ -112,6 +114,27 @@ def xlsx(v: Valuation) -> bytes:
         s.write_string(len(v.sources) + 1, 1, v.discount["rationale"], f["wrap"])
     book.close()
     return out.getvalue()
+
+
+def _performance(s, f, v: Valuation) -> None:
+    p, sector = v.performance, v.performance["sector_index"]
+    s.set_column(0, 0, 36)
+    s.set_column(1, 4, 18)
+    s.write_string(0, 0, performance.verdict(p), f["bold"])
+    for c, h in enumerate(("Period", v.symbol, "Nifty 50", "Ahead of the Nifty 50", sector or "")):
+        s.write(2, c, h, f["head"] if c else f["headleft"])
+    for r, x in enumerate(p["returns"], 3):
+        s.write_string(r, 0, x["period"], f["text"])
+        for c, k in ((1, "stock"), (2, "nifty"), (4, "sector")):
+            if x[k] is not None:
+                s.write_number(r, c, x[k], f["pct"])
+        if x["stock"] is not None and x["nifty"] is not None:
+            s.write_formula(r, 3, f"=B{r + 1}-C{r + 1}", f["pct"], x["stock"] - x["nifty"])
+    for c, h in enumerate(("Indicator", "Value", "What it means")):
+        s.write(8, c, h, f["head"] if c == 1 else f["headleft"])
+    for r, row in enumerate(performance.indicators(p, v.price), 9):
+        for c, x in enumerate(row):
+            s.write_string(r, c, x, f["text"])
 
 
 def _when(d: date):

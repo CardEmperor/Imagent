@@ -10,9 +10,17 @@
 <body{% if static %} data-static{% endif %}>
 <main>
   <h1>NSE company valuation reports</h1>
-  <p class="lead">Enter a stock symbol to get a valuation and a six-month price forecast as an Excel, PDF or Word file.</p>
+  <p class="lead">Get a valuation, performance and price forecast for a company{% if portfolio %}, or an analysis of your portfolio,{% endif %} as an Excel, PDF or Word file.</p>
   {% if static %}<p class="hint">Covers the {{ "{:,}".format(count) }} most-traded companies, with prices to {{ priced }}. Updated after each trading day.</p>{% endif %}
 
+  {% if portfolio %}
+  <div class="tabs" role="tablist" aria-label="What to analyse">
+    <button type="button" role="tab" id="tab-company" aria-controls="company" aria-selected="true">One company</button>
+    <button type="button" role="tab" id="tab-portfolio" aria-controls="portfolio" aria-selected="false" tabindex="-1">My portfolio</button>
+  </div>
+  {% endif %}
+
+  <div id="company"{% if portfolio %} role="tabpanel" aria-labelledby="tab-company"{% endif %}>
   <form id="form" autocomplete="off">
     <div class="row">
       <div class="field grow">
@@ -52,7 +60,7 @@
 
   <article id="report" hidden>
     <h2 id="name" tabindex="-1"></h2>
-    <p id="headline"></p>
+    <p id="headline" class="headline"></p>
     <div class="downloads" id="downloads"></div>
     <section id="cautions" hidden>
       <h3>Check before relying on this</h3>
@@ -66,6 +74,17 @@
         <tbody></tbody>
       </table></div>
     </section>
+    <section id="performance" hidden>
+      <h3>Performance against the Nifty 50</h3>
+      <p id="verdict"></p>
+      <img id="performance-chart" alt="" hidden>
+      <div class="scroll"><table id="returns"><thead></thead><tbody></tbody></table></div>
+      <div class="scroll"><table id="indicators">
+        <thead><tr><th scope="col">Indicator</th><th scope="col" class="n">Value</th><th scope="col">What it means</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="hint">Risk and trend use weekly closes over the past year. They describe the past and do not predict returns.</p>
+    </section>
     <section id="forecast">
       <h3>Price history and forecast</h3>
       <img id="chart" alt="" hidden>
@@ -76,9 +95,58 @@
       <p id="note" class="hint"></p>
     </section>
   </article>
+  </div>
+
+  {% if portfolio %}
+  <div id="portfolio" role="tabpanel" aria-labelledby="tab-portfolio" hidden>
+  <form id="holdings-form" autocomplete="off">
+    <h2 class="step">1. Add your holdings</h2>
+    <p class="hint">{% if static %}Your holdings stay in this browser. Nothing is uploaded.{% else %}Pictures are read in this browser and not uploaded. The holdings you confirm are sent to this server and kept in memory only.{% endif %}</p>
+    <div class="row">
+      <div class="field">
+        <label for="files">Screenshots of your holdings, or your broker's CSV file</label>
+        <input id="files" type="file" accept="image/*,.csv,.txt" multiple>
+      </div>
+      <div class="field">
+        <label for="typed">Or type them, one a line: symbol, quantity, average price</label>
+        <textarea id="typed" rows="3" placeholder="INFY 10 1450&#10;SBIN 25 780" spellcheck="false"></textarea>
+        <button type="button" id="add-typed" class="quiet">Add these</button>
+      </div>
+    </div>
+    <p id="reading" role="status" aria-live="polite" hidden></p>
+    <div id="review" hidden>
+      <h2 class="step">2. Check them</h2>
+      <p class="hint" id="review-note"></p>
+      <div class="scroll"><table id="rows">
+        <thead><tr><th scope="col">NSE symbol</th><th scope="col">Quantity</th><th scope="col">Average price, ₹</th><th scope="col">Company</th><th scope="col"><span class="hidden">Remove</span></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <datalist id="all-symbols"></datalist>
+      <div class="row end">
+        <button type="button" id="add-row" class="quiet">Add a row</button>
+        <button type="button" id="clear" class="quiet">Clear all</button>
+        <button type="submit" id="analyse">Analyse portfolio</button>
+      </div>
+    </div>
+  </form>
+  <p id="portfolio-status" role="status" aria-live="polite" hidden></p>
+  <p id="portfolio-error" role="alert" hidden></p>
+  <article id="portfolio-report" hidden>
+    <h2 id="portfolio-title" tabindex="-1">Portfolio report</h2>
+    <p id="portfolio-headline" class="headline"></p>
+    <div class="downloads" id="portfolio-downloads"></div>
+    <div id="portfolio-body"></div>
+  </article>
+  </div>
+  {% endif %}
 
   <footer>For education and research only. Not investment advice. Consult a SEBI-registered adviser before investing.{% if static %} Built {{ built }}. <a href="https://github.com/CardEmperor/Imagent">How it works</a>.{% endif %}</footer>
 </main>
+{% if portfolio %}
+<script src="{{ 'holdings.js' if static else url_for('static', filename='holdings.js') }}"></script>
+<script src="{{ 'ocr/tesseract.min.js' if static else url_for('static', filename='ocr/tesseract.min.js') }}" defer></script>
+{% endif %}
 <script src="{{ 'app.js' if static else url_for('static', filename='app.js') }}"></script>
+{% if portfolio %}<script src="{{ 'portfolio.js' if static else url_for('static', filename='portfolio.js') }}"></script>{% endif %}
 </body>
 </html>

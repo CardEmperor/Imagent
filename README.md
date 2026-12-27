@@ -22,6 +22,19 @@ Then open http://127.0.0.1:8000 on the same computer. The first report of a day 
 
 Latest screen and forecasts: [`forecasts/`](forecasts/).
 
+## Your portfolio
+
+The **My portfolio** tab takes screenshots of your holdings, a broker's CSV file or a typed list. You check the holdings it read, then get
+an Excel, PDF or Word report: gains against cost, performance and risk against the Nifty 50, how the money and the risk are spread, thinly
+traded holdings, and each share's trend, rule-based value and forecast range.
+
+Screenshots are read in your browser and never uploaded. On the public site the whole analysis runs in the browser too, so your holdings
+do not leave your device; the first analysis downloads about 30 MB. When you run the app yourself, the holdings you confirm go to your
+own server, which keeps them in memory only.
+
+Text recognition can misread a number or a name. Anything uncertain is highlighted, but check every row. The performance shown follows the
+shares you hold now, not your past trades.
+
 ## The quick report
 
 The figures come from the results companies file with NSE in structured form, so no language model is involved. Fixed rules, stated in
@@ -31,6 +44,9 @@ each report, turn them into bear, base and bull cases:
   stays at its level of the last twelve months. Projects under construction are added at cost.
 - **Banks and lenders:** excess returns on net worth.
 - **Holding companies:** net assets less a discount.
+
+Each report also compares the share with the Nifty 50 and its sector index over one month to a year, with beta, volatility, largest fall,
+10 and 40-week averages and relative strength.
 
 You can replace the growth and margin in the web app or with `--growth` and `--margin`. In the Excel file every assumption is a blue
 cell, and the valuation is live formulas that follow it.
@@ -110,7 +126,7 @@ To offer this in the web app as a "detailed" report, start it with `valuation-ag
 ## The public site
 
 GitHub builds the site after each trading day and serves it free, with the workflow in `.github/workflows/site.yml`. The reports are
-finished files, so visitors cannot change the assumptions on the page; the Excel file lets them do that. To turn it on in a copy of this
+finished files, so visitors cannot change a valuation's assumptions on the page; the Excel file lets them do that. To turn it on in a copy of this
 repository, set **Settings > Pages > Source** to **GitHub Actions**. `valuation-agent publish` builds the same site in a folder.
 
 ## Running the web app for other people
@@ -142,6 +158,7 @@ with authentication first. One report is made at a time, because NSE limits how 
 ```bash
 pip install -e '.[dev]'
 pytest
+node --test tests/holdings.test.js
 ```
 
 The tests need no network and no model: they run the agent against a local server that replays scripted replies.

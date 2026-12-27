@@ -13,7 +13,7 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 from typing import Callable
 
-from . import documents, quick, workbook
+from . import documents, portfolio, quick, snapshot, workbook
 from .agent import AgentError, run
 from .forecast import SavedForecaster
 from .history import Panel, build_panel
@@ -30,6 +30,7 @@ FORMATS: dict[str, tuple[str, Callable[[Valuation], bytes]]] = {
     "pdf": ("application/pdf", documents.pdf),
     "docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", documents.docx),
 }
+PORTFOLIO_FORMATS = {kind: (FORMATS[kind][0], make) for kind, make in portfolio.FORMATS.items()}
 HISTORY_DAYS = 520  # the forecast needs 400 days before its month
 
 
@@ -46,13 +47,15 @@ class Job:
     step: str = "Waiting for earlier reports to finish"
     error: str = ""
     valuation: Valuation | None = None
+    portfolio: portfolio.Portfolio | None = None
     files: dict[str, bytes] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def file(self, kind: str) -> bytes:
         with self.lock:
             if kind not in self.files:
-                self.files[kind] = FORMATS[kind][1](self.valuation)
+                formats, subject = (FORMATS, self.valuation) if self.valuation else (PORTFOLIO_FORMATS, self.portfolio)
+                self.files[kind] = formats[kind][1](subject)
             return self.files[kind]
 
 
@@ -108,6 +111,7 @@ def from_workbench(b: Workbench, panel: Panel) -> Valuation:
         v.cases[name] = QuickCase(name, v.method, c.inputs, max(c.result.value_per_share, 0), c.rationale, as_dict(c.result))
     if b.symbol in panel.symbols:
         v.prices = [(d, float(x)) for d, x in zip(panel.dates, panel.close[:, panel.column(b.symbol)]) if x == x]
+    v.performance = quick.against_market(b.nse, panel, v)
     ends = sorted(b.financials.years, reverse=True)
     names = list(dict.fromkeys(k for e in ends for k in b.financials.years[e].values))
     v.figures = (["₹ crore"] + [f"Year to {e:%b %Y}" for e in ends],
@@ -162,16 +166,24 @@ class Service:
             for job in self.jobs.values():
                 if job.symbol == symbol and job.options == options and job.status != "failed":
                     return job
-            job = Job(uuid.uuid4().hex, symbol, options)
-            try:
-                self._queue.put_nowait(job)
-            except Full:
-                raise Busy("Too many reports are waiting. Try again in a few minutes.") from None
-            self.jobs[job.id] = job
-            finished = [k for k, j in self.jobs.items() if j.status in ("done", "failed")]
-            for k in finished[: max(len(self.jobs) - self.keep, 0)]:
-                del self.jobs[k]
-            return job
+            return self._add(Job(uuid.uuid4().hex, symbol, options))
+
+    def submit_portfolio(self, rows) -> Job:
+        """Holdings are kept in memory with the report, and never written to disk or the log."""
+        portfolio.clean(rows)  # refuse bad input now rather than in the queue
+        with self._lock:
+            return self._add(Job(uuid.uuid4().hex, "portfolio", {"rows": rows}))
+
+    def _add(self, job: Job) -> Job:
+        try:
+            self._queue.put_nowait(job)
+        except Full:
+            raise Busy("Too many reports are waiting. Try again in a few minutes.") from None
+        self.jobs[job.id] = job
+        finished = [k for k, j in self.jobs.items() if j.status in ("done", "failed")]
+        for k in finished[: max(len(self.jobs) - self.keep, 0)]:
+            del self.jobs[k]
+        return job
 
     def _work(self) -> None:
         while not self._stop.is_set():
@@ -181,7 +193,10 @@ class Service:
                 continue
             job.status = "working"
             try:
-                job.valuation = self._value(job)
+                if "rows" in job.options:
+                    job.portfolio = self._analyse(job)
+                else:
+                    job.valuation = self._value(job)
                 job.step, job.status = "Ready", "done"
             except (NSEError, ReportError, LLMError, AgentError, ValueError) as e:
                 job.error, job.status = str(e), "failed"
@@ -189,6 +204,21 @@ class Service:
                 import traceback
                 traceback.print_exc()
                 job.error, job.status = f"Something went wrong ({type(e).__name__}). The server log has the details.", "failed"
+
+    def _analyse(self, job: Job) -> portfolio.Portfolio:
+        job.step = "Loading market prices. The first report of the day takes a minute or two."
+        nse, panel, forecaster = self.market.get()
+        store, estimates = ReportStore(self.store_path), {}
+        symbols = [s for s, _, _ in portfolio.clean(job.options["rows"])]
+        for n, symbol in enumerate(symbols, 1):
+            job.step = f"Reading each company's results: {n} of {len(symbols)}"
+            try:
+                estimates[symbol] = quick.value_company(nse, store, panel, symbol).value
+            except NSEError:  # not listed: the report says so
+                pass
+        job.step = "Writing the report"
+        names = dict(self.market.symbols())
+        return portfolio.analyse(job.options["rows"], snapshot.take(nse, panel, forecaster, names, estimates, symbols))
 
     def _value(self, job: Job) -> Valuation:
         job.step = "Loading market prices. The first report of the day takes a minute or two."

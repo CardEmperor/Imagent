@@ -49,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("symbols", nargs="*", help="only these; default: the most-traded companies")
     b.add_argument("--count", type=int, default=1000, help="how many companies (default: %(default)s)")
     b.add_argument("--out", type=Path, default=Path("site"))
+    b.add_argument("--browser-python", type=Path, metavar="DIR",
+                   help="an unpacked Pyodide release, to include the portfolio page (see .github/workflows/site.yml)")
     n = commands.add_parser("train", help="retrain the forecasting model (needs PyTorch; takes about an hour on a CPU)")
     n.add_argument("--since", type=int, default=2015, help="first year of prices to learn from (default: %(default)s)")
     args = p.parse_args(argv)
@@ -156,7 +158,7 @@ def publish(args) -> int:
     from .publish import PublishError, build
 
     try:
-        made = build(args.cache, args.out, args.count, [s.upper() for s in args.symbols], log=log)
+        made = build(args.cache, args.out, args.count, [s.upper() for s in args.symbols], browser_python=args.browser_python, log=log)
     except PublishError as e:
         return fail(str(e))
     print(f"{made} reports in {args.out}")

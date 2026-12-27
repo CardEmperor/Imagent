@@ -21,6 +21,7 @@ from .financials import CRORE_PER_UNIT, parse_number
 from .history import Panel
 from .models import DCFInputs, ExcessReturnInputs, ValuationError
 from .nse import ARCHIVES, NSE, NSEError, _date, dividends_since, share_factor
+from .performance import measure
 from .reports import ReportError, ReportStore
 from .screen import current_face_values, filing_unit, last_half_year
 
@@ -82,6 +83,7 @@ class Valuation:
     multiples: list[dict] = field(default_factory=list)
     sources: list[tuple[str, str]] = field(default_factory=list)
     prices: list[tuple[date, float]] = field(default_factory=list)
+    performance: dict | None = None
     forecast: list[dict] = field(default_factory=list)
     forecast_note: str = ""
     forecast_report: dict | None = None
@@ -239,6 +241,7 @@ def value_company(nse: NSE, store: ReportStore, p: Panel, symbol: str, growth: f
     j = p.symbols.index(symbol) if symbol in p.symbols else None
     if j is not None:
         v.prices = [(d, float(x)) for d, x in zip(p.dates, p.close[:, j]) if not np.isnan(x)]
+    v.performance = against_market(nse, p, v)
     v.sources.append(("Prices, index ratios and corporate actions", "https://www.nseindia.in"))
     try:
         _fill(v, nse, store, p, growth, margin, risk_free)
@@ -422,14 +425,48 @@ def _net_assets(v, sheet, shares, end) -> None:
                    "The discounts are judgements. Indian holding companies have traded from above net assets to 60% below."]
 
 
-def industry(nse: NSE, symbol: str) -> str:
+def industries(nse: NSE) -> dict[str, str]:
+    """Industry of each Nifty 500 company, by symbol."""
     path = nse.dir / f"nifty500_{nse.today}.csv"
     if not path.exists():
         r = nse._get(f"{ARCHIVES}/content/indices/ind_nifty500list.csv")
         if r.status_code != 200:
-            return ""
+            return {}
         path.write_text(r.text)
-    return next((r["Industry"] for r in csv.DictReader(io.StringIO(path.read_text())) if r.get("Symbol") == symbol), "")
+    return {r["Symbol"]: r["Industry"] for r in csv.DictReader(io.StringIO(path.read_text())) if r.get("Symbol")}
+
+
+def industry(nse: NSE, symbol: str) -> str:
+    return industries(nse).get(symbol, "")
+
+
+def index_history(nse: NSE, p: Panel, name: str) -> np.ndarray:
+    """An index's closes on the panel's dates."""
+    memory = nse.__dict__.setdefault("_index_closes", {})
+    for d in p.dates:
+        if d not in memory:
+            closes = {}
+            for r in nse.indices(d) or []:
+                try:
+                    closes[r["Index Name"].lower()] = float(r["Closing Index Value"])
+                except (KeyError, ValueError):
+                    pass
+            memory[d] = closes
+    return np.array([memory[d].get(name.lower(), np.nan) for d in p.dates])
+
+
+def against_market(nse: NSE, p: Panel, v: Valuation) -> dict | None:
+    if v.symbol not in p.symbols:
+        return None
+    sector = SECTOR_INDEX.get(industry(nse, v.symbol))
+    closes = index_history(nse, p, sector) if sector else None
+    if closes is not None and np.isnan(closes).all():
+        sector = closes = None
+    out = measure(p.dates, p.close[:, p.column(v.symbol)], p.index, closes)
+    first = v.prices[0][0] if v.prices else p.dates[0]
+    return out | {
+        "nifty_prices": [(d, float(x)) for d, x in zip(p.dates, p.index) if d >= first], "sector_index": sector,
+        "sector_prices": [(d, float(x)) for d, x in zip(p.dates, closes) if d >= first and not np.isnan(x)] if sector else []}
 
 
 def multiples(nse: NSE, p: Panel, v: Valuation, profit, equity, shares) -> list[dict]:
