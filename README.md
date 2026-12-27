@@ -35,8 +35,10 @@ each report, turn them into bear, base and bull cases:
 You can replace the growth and margin in the web app or with `--growth` and `--margin`. In the Excel file every assumption is a blue
 cell, and the valuation is live formulas that follow it.
 
-The rules only see recent results. They value steady companies sensibly and fast-growing ones far below their price; the report says so
-when that happens. Insurers, loss-making companies and new listings get a price forecast but no valuation.
+The rules only see recent results. In a sample of 73 companies they came within half to twice the market price for about a third; most
+Indian shares are priced for growth that recent results do not show. Outside that range the report withholds the value and gives
+the growth the price implies instead, unless you enter your own assumptions. So a value being shown means the rules roughly fit, not
+that they are right. Insurers, loss-making companies and new listings get a price forecast but no valuation.
 
 ## Forecast prices
 

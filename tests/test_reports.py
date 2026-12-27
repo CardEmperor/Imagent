@@ -88,14 +88,14 @@ class FakeNSE:
     session = None
     today = date(2026, 12, 24)
 
-    def __init__(self, filings, actions=()):
-        self.filings, self.actions = filings, list(actions)
+    def __init__(self, filings, actions=(), price=None):
+        self.filings, self.actions, self.price = filings, list(actions), price or 250.0
 
     def quote(self, symbol):
-        return {"symbol": symbol, "name": "TEST & SONS LTD", "date": "2026-12-24", "close": 100.0}
+        return {"symbol": symbol, "name": "TEST & SONS LTD", "date": "2026-12-24", "close": self.price}
 
     def result_filings(self, symbol):
-        return [{"quarter_end": q, "basis": "Consolidated", "url": q} for q in self.filings]
+        return [{"quarter_end": q.split()[0], "basis": (q.split() + ["Consolidated"])[1], "url": q} for q in self.filings]
 
     def corporate_actions(self, symbol):
         return self.actions
@@ -126,13 +126,13 @@ def panel():
     return Panel(DAYS, ["TEST"], close[:, None], np.full((len(DAYS), 1), 5.0), 25000 * np.exp(market))
 
 
-def value(filings, actions=(), **options):
-    nse = FakeNSE(filings, actions)
+def value(filings, actions=(), price=None, **options):
+    nse = FakeNSE(filings, actions, price)
     return quick.value_company(nse, nse, panel(), "TEST", **options)
 
 
 def test_last_twelve_months_and_dcf_inputs():
-    v = value(GOOD, [CorporateAction(date(2026, 10, 5), "Bonus 1:1"), CorporateAction(date(2026, 11, 2), "Dividend - Rs 3 Per Share")])
+    v = value(GOOD, [CorporateAction(date(2026, 10, 5), "Bonus 1:1"), CorporateAction(date(2026, 11, 2), "Dividend - Rs 3 Per Share")], price=125)
     i = v.cases["base"].inputs
     assert i.revenue == pytest.approx(110)  # crore: 10,000 + 6,000 - 5,000 lakh
     assert i.ebit_margin == pytest.approx((2200 + 100 - 200) / 11000)
@@ -149,9 +149,27 @@ def test_exceptional_charge_is_left_out_of_the_margin():
 
 
 def test_projects_under_construction_count_at_cost():
-    v = value({**GOOD, SEP: company(6000, projects=2000)})
-    assert v.cases["base"].inputs.cash_and_investments == pytest.approx(30)
+    v = value({**GOOD, SEP: company(6000, projects=8000)}, price=300)
+    assert v.cases["base"].inputs.cash_and_investments == pytest.approx(90)
     assert any("under construction" in c for c in v.cautions)
+
+
+def test_a_value_far_from_the_price_is_withheld_unless_the_user_chose_the_assumptions():
+    for price in (5000, 10):
+        v = value(GOOD, price=price)
+        assert v.value is None and not v.cases and "do not fit" in v.not_valued
+    assert value(GOOD, price=5000, growth=.1).value
+
+
+def test_growth_never_destroys_value_by_assumption():
+    heavy = {q: t.replace("| 5,000.00\nNon", "| 90,000.00\nNon") for q, t in GOOD.items()}  # equity far above what earns
+    i = value(heavy, growth=.1).cases["base"].inputs
+    assert i.sales_to_capital * i.target_ebit_margin * (1 - i.tax_rate) >= i.wacc - 1e-9
+
+
+def test_standalone_results_are_used_when_consolidated_ones_are_too_recent():
+    v = value({SEP: company(9999), **{f"{q} Standalone": t for q, t in GOOD.items()}})
+    assert v.cases["base"].inputs.revenue == pytest.approx(110)
 
 
 def test_user_assumptions_replace_the_rules():
@@ -161,10 +179,10 @@ def test_user_assumptions_replace_the_rules():
 
 
 def test_bank_and_holding_company_methods():
-    lender = value({SEP: bank(4500), MAR: bank(8000), "30-SEP-2025": bank(4000)})
+    lender = value({SEP: bank(4500), MAR: bank(8000), "30-SEP-2025": bank(4000)}, price=600)
     assert lender.method == "Excess return on equity"
     assert lender.cases["base"].inputs.book_value == 600 and lender.cases["base"].inputs.roe == pytest.approx(85 / 600)
-    assets = value({SEP: holding(), MAR: holding(), "30-SEP-2025": holding()})
+    assets = value({SEP: holding(), MAR: holding(), "30-SEP-2025": holding()}, price=500)
     assert assets.method == "Net assets" and assets.cases["base"].value == pytest.approx(580 * .8)
 
 
@@ -184,8 +202,8 @@ FORECAST = [{"months": h, "price": 101.0, "low": 80.0, "high": 125.0, "chance_of
 
 
 def reports():
-    out = [value(GOOD), value({SEP: bank(4500), MAR: bank(8000), "30-SEP-2025": bank(4000)}),
-           value({SEP: holding(), MAR: holding(), "30-SEP-2025": holding()})]
+    out = [value(GOOD), value({SEP: bank(4500), MAR: bank(8000), "30-SEP-2025": bank(4000)}, price=600),
+           value({SEP: holding(), MAR: holding(), "30-SEP-2025": holding()}, price=500)]
     for v in out:
         v.forecast, v.forecast_note = FORECAST, "Note."
         v.summary.append('=HYPERLINK("http://example.com") <b>& "text"')
