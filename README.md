@@ -3,12 +3,16 @@
 Enter a stock symbol, get a valuation and a six-month price forecast as an Excel, PDF or Word file. Everything runs on
 your own computer, with no paid API. The app answers only to the computer it runs on.
 
-```bash
-pip install -e .
-valuation-agent serve
-```
+1. Install [Python](https://www.python.org/downloads/) 3.11 or later. On Windows, tick **Add python.exe to PATH** in the installer.
+2. On this repository's GitHub page, choose **Code > Download ZIP**, and unzip it.
+3. Double-click **`start.bat`** on Windows or **`start.command`** on a Mac. On Linux, run `./start.command`.
 
-Then open http://127.0.0.1:8000 on the same computer. The very first report takes around five minutes, because it downloads a year of NSE's daily files; each further year for beta adds
+The first start takes a few minutes to install. Then your browser opens the app, normally at http://127.0.0.1:8000. That address works only on the
+same computer, and only while the window that opened stays open. If a Mac refuses to open the file, right-click it and choose **Open**.
+
+Or from a terminal in the project folder: `pip install -e .`, then `valuation-agent serve`.
+
+The very first report takes around five minutes, because it downloads a year of NSE's daily files; each further year for beta adds
 about four. After that, the first report of a day takes under a minute and later ones seconds.
 
 | Command | What it does |

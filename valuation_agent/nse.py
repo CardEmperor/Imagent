@@ -139,12 +139,12 @@ class NSE:
         """A daily CSV as rows, or None when none was published (weekend, holiday)."""
         path = self.dir / name
         if path.exists():
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
         else:
             r = self._get(url)
             if r.status_code == 404:
                 if (self.today - day).days > 7:
-                    path.write_text("")  # a holiday; do not ask again
+                    path.write_text("", encoding="utf-8")  # a holiday; do not ask again
                 return None
             if r.status_code != 200:
                 raise NSEError(f"{url} returned HTTP {r.status_code}")
@@ -155,7 +155,7 @@ class NSE:
             text = body.decode("utf-8-sig")
             if "," not in text.split("\n", 1)[0] or text.lstrip().startswith("<"):
                 raise NSEError(f"{url} did not return a CSV file")
-            path.write_text(text)
+            path.write_text(text, encoding="utf-8")
         if not text:
             return None
         return [{(k or "").strip(): (v or "").strip() for k, v in row.items() if isinstance(v, str)}
@@ -294,14 +294,14 @@ class NSE:
     def corporate_actions(self, symbol: str, years: int = 5) -> list[CorporateAction]:
         cached = self.dir / f"actions_{symbol.upper()}_{self.today}_{years}.json"
         if cached.exists():
-            data = json.loads(cached.read_text())
+            data = json.loads(cached.read_text(encoding="utf-8"))
         else:
             data = self._api("corporates-corporateActions", index="equities", symbol=symbol.upper(),
                              from_date=f"{self.today - timedelta(days=365 * years):%d-%m-%Y}",
                              to_date=f"{self.today:%d-%m-%Y}")
             if not isinstance(data, list):
                 raise NSEError("NSE returned corporate actions in an unexpected shape")
-            cached.write_text(json.dumps(data))
+            cached.write_text(json.dumps(data), encoding="utf-8")
         actions = [CorporateAction(d, row.get("subject", "")) for row in data
                    if (d := _date(row.get("exDate", "")))]
         return sorted(actions, key=lambda a: a.ex_date, reverse=True)

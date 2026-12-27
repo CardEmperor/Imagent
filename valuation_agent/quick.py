@@ -431,8 +431,8 @@ def industries(nse: NSE) -> dict[str, str]:
         r = nse._get(f"{ARCHIVES}/content/indices/ind_nifty500list.csv")
         if r.status_code != 200:
             return {}
-        path.write_text(r.text)
-    return {r["Symbol"]: r["Industry"] for r in csv.DictReader(io.StringIO(path.read_text())) if r.get("Symbol")}
+        path.write_text(r.text, encoding="utf-8")
+    return {r["Symbol"]: r["Industry"] for r in csv.DictReader(io.StringIO(path.read_text(encoding="utf-8"))) if r.get("Symbol")}
 
 
 def industry(nse: NSE, symbol: str) -> str:

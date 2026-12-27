@@ -293,7 +293,7 @@ class SavedForecaster:
     def load(cls, panel: Panel, folder: Path = MODEL_DIR) -> SavedForecaster | None:
         if not (folder / "network.onnx").exists():
             return None
-        saved = json.loads((folder / "forecaster.json").read_text())
+        saved = json.loads((folder / "forecaster.json").read_text(encoding="utf-8"))
         return cls(panel, neural.Saved(folder / "network.onnx"), np.array(saved["slope"]),
                    [{True: np.array(b["near_low"]), False: np.array(b["other"])} for b in saved["residuals"]],
                    saved["drift"], saved["report"])
@@ -356,7 +356,7 @@ class Trained:
             "slope": self.slope.round(4).tolist(), "drift": round(self.drift, 6), "report": self.report,
             "comparison": self.comparison,
             "residuals": [{"near_low": np.quantile(b[True], GRID).round(4).tolist(),
-                           "other": np.quantile(b[False], GRID).round(4).tolist()} for b in self.residuals]}, indent=1))
+                           "other": np.quantile(b[False], GRID).round(4).tolist()} for b in self.residuals]}, indent=1), encoding="utf-8")
 
 
 def assess(p: Panel, data: list[Month], b: Backtest, split_year: int) -> tuple[dict, dict, np.ndarray]:

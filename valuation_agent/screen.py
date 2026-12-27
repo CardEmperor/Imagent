@@ -49,8 +49,8 @@ def near_low(nse: NSE, within: float) -> tuple[date, list[Candidate]]:
         r = nse._get(f"{ARCHIVES}/content/CM_52_wk_High_low_{day:%d%m%Y}.csv")
         if r.status_code != 200:
             raise NSEError(f"NSE's 52-week file for {day} returned HTTP {r.status_code}")
-        path.write_text(r.text)
-    text = path.read_text()
+        path.write_text(r.text, encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
     out = []
     for r in csv.DictReader(io.StringIO(text[text.index('"SYMBOL"'):])):
         symbol, series = r["SYMBOL"].strip(), r["SERIES"].strip()
@@ -116,8 +116,8 @@ def current_face_values(nse: NSE) -> dict[str, float]:
         r = nse._get(f"{ARCHIVES}/content/equities/EQUITY_L.csv")
         if r.status_code != 200:
             raise NSEError(f"NSE's equity list returned HTTP {r.status_code}")
-        path.write_text(r.text)
-    rows = csv.DictReader(io.StringIO(path.read_text()), skipinitialspace=True)
+        path.write_text(r.text, encoding="utf-8")
+    rows = csv.DictReader(io.StringIO(path.read_text(encoding="utf-8")), skipinitialspace=True)
     return {r["SYMBOL"].strip(): _number(r["FACE VALUE"]) or 0 for r in rows}
 
 
