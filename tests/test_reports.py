@@ -1,13 +1,16 @@
 import io
 import time
+import tomllib
 import zipfile
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import openpyxl
 import pytest
 
 from valuation_agent import documents, quick, workbook
+from valuation_agent.beta import Beta
 from valuation_agent.history import Panel, sample_days
 from valuation_agent.nse import CorporateAction
 from valuation_agent.service import Service
@@ -86,14 +89,14 @@ class FakeNSE:
     session = None
     today = date(2026, 12, 24)
 
-    def __init__(self, filings, actions=()):
-        self.filings, self.actions = filings, list(actions)
+    def __init__(self, filings, actions=(), price=None):
+        self.filings, self.actions, self.price = filings, list(actions), price or 250.0
 
     def quote(self, symbol):
-        return {"symbol": symbol, "name": "TEST & SONS LTD", "date": "2026-12-24", "close": 100.0}
+        return {"symbol": symbol, "name": "TEST & SONS LTD", "date": "2026-12-24", "close": self.price}
 
     def result_filings(self, symbol):
-        return [{"quarter_end": q, "basis": "Consolidated", "url": q} for q in self.filings]
+        return [{"quarter_end": q.split()[0], "basis": (q.split() + ["Consolidated"])[1], "url": q} for q in self.filings]
 
     def corporate_actions(self, symbol):
         return self.actions
@@ -124,13 +127,13 @@ def panel():
     return Panel(DAYS, ["TEST"], close[:, None], np.full((len(DAYS), 1), 5.0), 25000 * np.exp(market))
 
 
-def value(filings, actions=(), **options):
-    nse = FakeNSE(filings, actions)
+def value(filings, actions=(), price=None, **options):
+    nse = FakeNSE(filings, actions, price)
     return quick.value_company(nse, nse, panel(), "TEST", **options)
 
 
 def test_last_twelve_months_and_dcf_inputs():
-    v = value(GOOD, [CorporateAction(date(2026, 10, 5), "Bonus 1:1"), CorporateAction(date(2026, 11, 2), "Dividend - Rs 3 Per Share")])
+    v = value(GOOD, [CorporateAction(date(2026, 10, 5), "Bonus 1:1"), CorporateAction(date(2026, 11, 2), "Dividend - Rs 3 Per Share")], price=125)
     i = v.cases["base"].inputs
     assert i.revenue == pytest.approx(110)  # crore: 10,000 + 6,000 - 5,000 lakh
     assert i.ebit_margin == pytest.approx((2200 + 100 - 200) / 11000)
@@ -147,9 +150,27 @@ def test_exceptional_charge_is_left_out_of_the_margin():
 
 
 def test_projects_under_construction_count_at_cost():
-    v = value({**GOOD, SEP: company(6000, projects=2000)})
-    assert v.cases["base"].inputs.cash_and_investments == pytest.approx(30)
+    v = value({**GOOD, SEP: company(6000, projects=8000)}, price=300)
+    assert v.cases["base"].inputs.cash_and_investments == pytest.approx(90)
     assert any("under construction" in c for c in v.cautions)
+
+
+def test_a_value_far_from_the_price_is_withheld_unless_the_user_chose_the_assumptions():
+    for price in (5000, 10):
+        v = value(GOOD, price=price)
+        assert v.value is None and not v.cases and "do not fit" in v.not_valued
+    assert value(GOOD, price=5000, growth=.1).value
+
+
+def test_growth_never_destroys_value_by_assumption():
+    heavy = {q: t.replace("| 5,000.00\nNon", "| 90,000.00\nNon") for q, t in GOOD.items()}  # equity far above what earns
+    i = value(heavy, growth=.1).cases["base"].inputs
+    assert i.sales_to_capital * i.target_ebit_margin * (1 - i.tax_rate) >= i.wacc - 1e-9
+
+
+def test_standalone_results_are_used_when_consolidated_ones_are_too_recent():
+    v = value({SEP: company(9999), **{f"{q} Standalone": t for q, t in GOOD.items()}})
+    assert v.cases["base"].inputs.revenue == pytest.approx(110)
 
 
 def test_user_assumptions_replace_the_rules():
@@ -159,10 +180,10 @@ def test_user_assumptions_replace_the_rules():
 
 
 def test_bank_and_holding_company_methods():
-    lender = value({SEP: bank(4500), MAR: bank(8000), "30-SEP-2025": bank(4000)})
+    lender = value({SEP: bank(4500), MAR: bank(8000), "30-SEP-2025": bank(4000)}, price=600)
     assert lender.method == "Excess return on equity"
     assert lender.cases["base"].inputs.book_value == 600 and lender.cases["base"].inputs.roe == pytest.approx(85 / 600)
-    assets = value({SEP: holding(), MAR: holding(), "30-SEP-2025": holding()})
+    assets = value({SEP: holding(), MAR: holding(), "30-SEP-2025": holding()}, price=500)
     assert assets.method == "Net assets" and assets.cases["base"].value == pytest.approx(580 * .8)
 
 
@@ -182,8 +203,8 @@ FORECAST = [{"months": h, "price": 101.0, "low": 80.0, "high": 125.0, "chance_of
 
 
 def reports():
-    out = [value(GOOD), value({SEP: bank(4500), MAR: bank(8000), "30-SEP-2025": bank(4000)}),
-           value({SEP: holding(), MAR: holding(), "30-SEP-2025": holding()})]
+    out = [value(GOOD), value({SEP: bank(4500), MAR: bank(8000), "30-SEP-2025": bank(4000)}, price=600),
+           value({SEP: holding(), MAR: holding(), "30-SEP-2025": holding()}, price=500)]
     for v in out:
         v.forecast, v.forecast_note = FORECAST, "Note."
         v.summary.append('=HYPERLINK("http://example.com") <b>& "text"')
@@ -210,12 +231,28 @@ def test_workbook_shows_the_value_and_links_it_to_formulas():
         assert live["C8"].value.startswith("=Model!") and live["B11"].value.startswith("=SUMPRODUCT")
 
 
+BETA = Beta(1.4, .5, 245, 1)
+
+
+def test_discount_rate_uses_the_daily_beta():
+    v = value(GOOD, betas={"TEST": BETA})
+    assert v.discount["beta"] == pytest.approx(1 + .4 * 2 / 3, abs=.005)  # fully trusted at a correlation of 0.5
+    assert "245 daily returns over 1 year" in v.discount["rationale"]
+    assert v.performance["beta"] == 1.4 and v.performance["weekly_beta"] not in (None, 1.4)
+    assert value(GOOD).discount["beta"] == 1
+    weak = value(GOOD, betas={"TEST": Beta(1.4, .1, 245, 1)}).discount["beta"]
+    assert 1 < weak < 1.1
+
+
 class FakeMarket:
     def __init__(self, filings):
         self.nse = FakeNSE(filings)
 
     def get(self, log=None):
         return self.nse, panel(), None
+
+    def betas(self, log=None):
+        return {"TEST": BETA}
 
     def symbols(self):
         return [("INFY", "Infosys Limited"), ("TEST", "Test & Sons Ltd")]
@@ -245,6 +282,10 @@ def test_web_report_from_request_to_download(client):
     assert b"NSE symbol" in client.get("/").data
     job = finish(client, {"symbol": "test"})
     assert job["status"] == "done" and len(job["report"]["cases"]) == 3 and job["report"]["chart"]
+    assert len(job["report"]["performance"]["returns"]) == 4 and job["report"]["performance_chart"]
+    shown = {name: x for name, x, _ in job["report"]["performance"]["indicators"]}
+    assert shown["Beta, daily returns over 1 year"] == "1.40" and "Weekly beta¹" in shown
+    assert job["report"]["performance"]["footnote"].startswith("¹ Weekly beta")
     for kind, start in (("pdf", b"%PDF"), ("xlsx", b"PK"), ("docx", b"PK")):
         r = client.get(f"/reports/{job['id']}.{kind}")
         assert r.data.startswith(start) and f"TEST_2026-12-24.{kind}" in r.headers["Content-Disposition"]
@@ -260,8 +301,35 @@ def test_web_refuses_bad_requests(client, body):
     assert r.status_code == 400 and r.get_json()["error"]
 
 
+def test_web_portfolio(client, monkeypatch):
+    monkeypatch.setattr("valuation_agent.snapshot.industries", lambda nse: {"TEST": "Power"})
+    listed = client.get("/api/companies").get_json()
+    assert listed == [{"symbol": "TEST", "name": "Test & Sons Ltd", "price": 100.0}]
+    r = client.post("/api/portfolios", json={"holdings": [{"symbol": "test", "quantity": 10, "cost": 80}]})
+    job = r.get_json()
+    for _ in range(100):
+        job = client.get(f"/api/reports/{job['id']}").get_json()
+        if job["status"] in ("done", "failed"):
+            break
+        time.sleep(.05)
+    assert job["status"] == "done" and "+25.0%" in job["portfolio"]["headline"]
+    f = client.get(f"/reports/{job['id']}.pdf")
+    assert f.data.startswith(b"%PDF") and "portfolio_2026-12-24.pdf" in f.headers["Content-Disposition"]
+    for bad in ({}, {"holdings": []}, {"holdings": [{"symbol": "A", "quantity": -1}]}, []):
+        r = client.post("/api/portfolios", json=bad)
+        assert r.status_code == 400 and r.get_json()["error"]
+
+
 def test_web_needs_json_and_searches_symbols(client):
     assert client.post("/api/reports", data={"symbol": "TEST"}).status_code == 400
     assert client.get("/api/symbols?q=infos").get_json() == [{"symbol": "INFY", "name": "Infosys Limited"}]
     assert client.get("/api/reports/none").status_code == 404
     assert "default-src 'self'" in client.get("/").headers["Content-Security-Policy"]
+
+
+def test_every_file_the_app_serves_is_in_the_package():
+    root = Path(__file__).parent.parent
+    data = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["setuptools"]["package-data"]
+    packed = {f for package, globs in data.items() for g in globs for f in (root / package.replace(".", "/")).glob(g)}
+    needed = [f for d in ("web/static", "web/templates", "trained") for f in (root / "valuation_agent" / d).rglob("*") if f.is_file()]
+    assert needed and not [f.name for f in needed if f not in packed]

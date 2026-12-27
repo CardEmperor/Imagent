@@ -6,10 +6,9 @@ from dataclasses import asdict
 
 from . import models
 from .models import DCFInputs
+from .rendering import DISCLAIMER
 from .tools import Workbench
 
-DISCLAIMER = ("For education and research only. Not investment advice. Consult a SEBI-registered "
-              "adviser before investing.")
 
 
 def pct(x: float | None) -> str:

@@ -1,14 +1,15 @@
 # Imagent: valuation reports and price forecasts for NSE companies
 
-Enter a stock symbol, get a valuation and a six-month price forecast as an Excel, PDF or Word file. Everything runs on your
-own computer, with no paid API.
+Enter a stock symbol, get a valuation and a six-month price forecast as an Excel, PDF or Word file. Everything runs on
+your own computer, with no paid API. The app answers only to the computer it runs on.
 
 ```bash
 pip install -e .
 valuation-agent serve
 ```
 
-Then open http://127.0.0.1:8000. The first report of a day takes a minute or two, while NSE's prices load; later ones take seconds.
+Then open http://127.0.0.1:8000 on the same computer. The very first report takes around five minutes, because it downloads a year of NSE's daily files; each further year for beta adds
+about four. After that, the first report of a day takes under a minute and later ones seconds.
 
 | Command | What it does |
 | --- | --- |
@@ -18,6 +19,17 @@ Then open http://127.0.0.1:8000. The first report of a day takes a minute or two
 | `valuation-agent value INFY` | A valuation by an open-weight language model that reads the annual report |
 
 Latest screen and forecasts: [`forecasts/`](forecasts/).
+
+## Your portfolio
+
+The **My portfolio** tab takes screenshots of your holdings, a broker's CSV file or a typed list. You check the holdings it read, then get
+an Excel, PDF or Word report: gains against cost, performance and risk against the Nifty 50, how the money and the risk are spread, thinly
+traded holdings, and each share's trend, rule-based value and forecast range.
+
+Everything stays on your computer. The app keeps your holdings in memory only, and never writes them to disk.
+
+Text recognition can misread a number or a name. Anything uncertain is highlighted, but check every row. The performance shown follows the
+shares you hold now, not your past trades.
 
 ## The quick report
 
@@ -29,11 +41,26 @@ each report, turn them into bear, base and bull cases:
 - **Banks and lenders:** excess returns on net worth.
 - **Holding companies:** net assets less a discount.
 
+Each report also compares the share with the Nifty 50 and its sector index over one month to a year, with beta, volatility, largest fall,
+10 and 40-week averages and relative strength.
+
+**Beta** is computed from NSE's daily bhavcopy files: daily percentage returns on closes adjusted for splits and bonuses, then
+Cov(share, Nifty 50) / Var(Nifty 50). The window is one year, about 247 returns; `--beta-years 3` uses more, up to five. The valuation's
+discount rate uses this beta, pulled towards 1 when the share follows the market only loosely. The weekly beta that earlier versions used is still
+shown, with a footnote defining it.
+
+```bash
+valuation-agent beta                      # every NSE stock, as CSV
+valuation-agent beta INFY TCS --beta-years 3 --out beta.csv
+```
+
 You can replace the growth and margin in the web app or with `--growth` and `--margin`. In the Excel file every assumption is a blue
 cell, and the valuation is live formulas that follow it.
 
-The rules only see recent results. They value steady companies sensibly and fast-growing ones far below their price; the report says so
-when that happens. Insurers, loss-making companies and new listings get a price forecast but no valuation.
+The rules only see recent results. In a sample of 73 companies they came within half to twice the market price for about a third; most
+Indian shares are priced for growth that recent results do not show. Outside that range the report withholds the value and gives
+the growth the price implies instead, unless you enter your own assumptions. So a value being shown means the rules roughly fit, not
+that they are right. Insurers, loss-making companies and new listings get a price forecast but no valuation.
 
 ## Forecast prices
 
@@ -102,11 +129,6 @@ first draft, and use the largest model your hardware runs well. That test took a
 To offer this in the web app as a "detailed" report, start it with `valuation-agent serve --detailed`; it takes the same
 `--base-url`, `--model` and `--context`.
 
-## Running the web app for other people
-
-It listens on your own computer only. `--host 0.0.0.0` opens it to your network, but it has no login: put it behind a reverse proxy
-with authentication first. One report is made at a time, because NSE limits how fast it answers.
-
 ## Where the data comes from
 
 | Input | Source |
@@ -131,6 +153,7 @@ with authentication first. One report is made at a time, because NSE limits how 
 ```bash
 pip install -e '.[dev]'
 pytest
+node --test tests/holdings.test.js
 ```
 
 The tests need no network and no model: they run the agent against a local server that replays scripted replies.

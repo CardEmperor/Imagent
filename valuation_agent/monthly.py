@@ -4,22 +4,12 @@ from __future__ import annotations
 
 import csv
 import io
-from calendar import monthrange
 from datetime import date
 
 from .forecast import HORIZONS, MIN_VALUE, SavedForecaster
 from .output import DISCLAIMER, bullets, table
+from .rendering import months_on, rupees
 from .screen import Candidate
-
-
-def months_on(day: date, months: int) -> date:
-    year, month = divmod(day.month - 1 + months, 12)
-    year, month = day.year + year, month + 1
-    return date(year, month, min(day.day, monthrange(year, month)[1]))
-
-
-def rupees(x: float) -> str:
-    return f"{x:,.0f}" if x >= 1000 else f"{x:,.1f}" if x >= 100 else f"{x:,.2f}"
 
 
 def predict(f: SavedForecaster, symbols: list[str]) -> tuple[dict[str, list[dict]], dict[str, str]]:

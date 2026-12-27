@@ -17,16 +17,19 @@ from datetime import date
 import numpy as np
 
 from . import models
+from .beta import Beta
 from .financials import CRORE_PER_UNIT, parse_number
 from .history import Panel
 from .models import DCFInputs, ExcessReturnInputs, ValuationError
 from .nse import ARCHIVES, NSE, NSEError, _date, dividends_since, share_factor
+from .performance import measure
 from .reports import ReportError, ReportStore
 from .screen import current_face_values, filing_unit, last_half_year
 
 TAX = 0.2517
 EQUITY_PREMIUM = 0.055
 COST_OF_DEBT = 0.085
+FITS = (0.5, 2.0)  # value / price outside this is withheld unless the user chose the assumptions
 WEIGHTS = {"bear": 0.25, "base": 0.5, "bull": 0.25}
 
 SECTOR_INDEX = {
@@ -81,6 +84,7 @@ class Valuation:
     multiples: list[dict] = field(default_factory=list)
     sources: list[tuple[str, str]] = field(default_factory=list)
     prices: list[tuple[date, float]] = field(default_factory=list)
+    performance: dict | None = None
     forecast: list[dict] = field(default_factory=list)
     forecast_note: str = ""
     forecast_report: dict | None = None
@@ -154,20 +158,27 @@ def load_filings(nse: NSE, store: ReportStore, symbol: str, end: date) -> dict[d
     wanted = {end, date(end.year if end.month == 9 else end.year - 1, 3, 31), date(end.year - 1, end.month, end.day),
               date(end.year - 1, 3, 31)}
     listed = [f for f in nse.result_filings(symbol) if f["url"] and _date(f["quarter_end"] or "") in wanted]
-    basis = "Consolidated" if any(
-        f["basis"] == "Consolidated" and _date(f["quarter_end"]) == end for f in listed) else "Standalone"
-    first: dict[date, dict] = {}
+    needed = {d for d in wanted if d >= date(end.year - 1, end.month, end.day)}  # the oldest year only adds a growth rate
+    options: dict[str, dict[date, list[str]]] = {"Consolidated": {}, "Standalone": {}}
     for f in listed:
-        if f["basis"] == basis:
-            first.setdefault(_date(f["quarter_end"]), f)
+        options.setdefault(f["basis"], {}).setdefault(_date(f["quarter_end"]), []).append(f["url"])
+    # Consolidated results where they go back far enough, else whichever basis covers more of what is needed.
+    basis = max(options, key=lambda b: (len(needed & options[b].keys()), b == "Consolidated"))
 
-    def load(item):
-        day, f = item
-        kind, values = read_filing("\n".join(store.open(f["url"], nse.session).pages))
-        return day, Filing(day, basis, f["url"], kind, values)
+    def load(item) -> Filing | None:
+        day, urls = item
+        for url in urls:  # newest first; a replaced filing can be missing from the archive
+            try:
+                kind, values = read_filing("\n".join(store.open(url, nse.session).pages))
+                return Filing(day, basis, url, kind, values)
+            except ReportError:
+                continue
+        if day in needed:
+            raise CannotValue(f"its results to {day:%B %Y} could not be opened from NSE's archive")
+        return None
 
     with ThreadPoolExecutor(4) as pool:
-        return dict(pool.map(load, first.items()))
+        return {f.end: f for f in pool.map(load, options[basis].items()) if f}
 
 
 LABELS = {"projects": "Projects under construction"}
@@ -205,18 +216,14 @@ def past_growth(filings: dict[date, Filing], end: date) -> list[float]:
     return out
 
 
-def beta(p: Panel, symbol: str) -> dict:
-    """Beta against the Nifty 50, pulled towards 1 when prices say little about it."""
-    c = p.close[:, p.column(symbol)]
-    ok = ~np.isnan(c)
-    if ok.sum() < 40:
+def discount_beta(found: Beta | None) -> dict:
+    """The daily beta, pulled towards 1 when prices say little about it."""
+    if found is None:
         return {"beta": 1.0, "note": "too little price history to measure, so 1.0"}
-    a, b = np.diff(np.log(c[ok])), np.diff(np.log(p.index[ok]))
-    correlation = float(np.corrcoef(a, b)[0, 1])
-    raw = float(np.cov(a, b)[0, 1] / b.var(ddof=1))
-    trust = min(max(correlation, 0) / 0.5, 1)
-    used = min(max(1 + (raw * 2 / 3 + 1 / 3 - 1) * trust, 0.8), 1.3)
-    return {"beta": round(used, 2), "note": f"measured {raw:.2f} with a correlation of {correlation:.2f}, pulled towards 1"}
+    trust = min(max(found.correlation, 0) / 0.5, 1)
+    used = min(max(1 + (found.beta * 2 / 3 + 1 / 3 - 1) * trust, 0.8), 1.3)
+    return {"beta": round(used, 2), "note": f"{found.beta:.2f} from {found.days} daily returns over {found.label}, with a correlation of "
+            f"{found.correlation:.2f}, pulled towards 1"}
 
 
 def clamp(x: float, low: float, high: float) -> float:
@@ -224,23 +231,27 @@ def clamp(x: float, low: float, high: float) -> float:
 
 
 def value_company(nse: NSE, store: ReportStore, p: Panel, symbol: str, growth: float | None = None,
-                  margin: float | None = None, risk_free: float | None = None) -> Valuation:
+                  margin: float | None = None, risk_free: float | None = None,
+                  betas: dict[str, Beta] | None = None) -> Valuation:
     """`growth` and `margin` replace the base case's; for lenders `margin` is the return on equity."""
     quote = nse.quote(symbol)
     v = Valuation(quote["symbol"], quote["name"].title(), quote["date"], quote["close"])
     j = p.symbols.index(symbol) if symbol in p.symbols else None
     if j is not None:
         v.prices = [(d, float(x)) for d, x in zip(p.dates, p.close[:, j]) if not np.isnan(x)]
+    found = (betas or {}).get(v.symbol)
+    v.performance = against_market(nse, p, v, found)
     v.sources.append(("Prices, index ratios and corporate actions", "https://www.nseindia.in"))
     try:
-        _fill(v, nse, store, p, growth, margin, risk_free)
+        _fill(v, nse, store, p, growth, margin, risk_free, found)
     except (CannotValue, ValuationError, ReportError) as e:
-        v.cases, v.not_valued = {}, str(e)
-        v.summary.insert(0, f"No automatic valuation: {e}. The price history and forecast below still apply.")
+        v.cases, v.method, v.not_valued = {}, "", str(e)
+        v.cautions = [c for c in v.cautions if "not adjusted for" in c or "share count" in c]
+        v.summary.insert(0, f"No automatic valuation: {e}.")
     return v
 
 
-def _fill(v: Valuation, nse: NSE, store: ReportStore, p: Panel, growth, margin, risk_free) -> None:
+def _fill(v: Valuation, nse: NSE, store: ReportStore, p: Panel, growth, margin, risk_free, found) -> None:
     priced = date.fromisoformat(v.price_date)
     end = last_half_year(priced)
     filings = load_filings(nse, store, v.symbol, end)
@@ -282,7 +293,7 @@ def _fill(v: Valuation, nse: NSE, store: ReportStore, p: Panel, growth, margin, 
                               "issued or cancelled recently, so check the count.")
 
     rf = risk_free or nse.government_yield()["yield"]
-    b = beta(p, v.symbol) if v.symbol in p.symbols else {"beta": 1.0, "note": "no price history"}
+    b = discount_beta(found)
     ke = rf + b["beta"] * EQUITY_PREMIUM
     v.discount = {"risk_free_rate": rf, "beta": b["beta"], "equity_risk_premium": EQUITY_PREMIUM, "cost_of_equity": ke,
                   "rationale": f"Government bond yield {'given by you' if risk_free else 'estimated from NSE bond trades'}. "
@@ -304,6 +315,10 @@ def _fill(v: Valuation, nse: NSE, store: ReportStore, p: Panel, growth, margin, 
         else:
             _excess(v, equity, prior, shares, timing, ke, rf, roe, growth, margin)
     value = v.value
+    if growth is None and margin is None and not FITS[0] <= value / v.price <= FITS[1]:
+        raise CannotValue(f"fixed rules give a value {'under half' if value < v.price else 'over twice'} the market price. "
+                          "At that distance the rules do not fit the company: the market is pricing in something recent "
+                          "results do not show, such as faster growth, a recovery or a one-off. It needs assumptions of its own")
     v.summary.insert(0, f"The three cases average ₹{value:,.0f} a share against a price of ₹{v.price:,.2f}, "
                      f"a difference of {value / v.price - 1:+.0%}.")
 
@@ -349,9 +364,11 @@ def _dcf(v, year, sheet, filings, end, shares, timing, ke, rf, market_cap, growt
     v.method = "Free cash flow (DCF)"
     settings = {"bear": (-0.04, 0.85, 0.01, -0.005), "base": (0, 1.0, 0.03, 0), "bull": (0.04, 1.12, 0.06, 0.005)}
     for name, (dg, m, spread, dt) in settings.items():
+        # Assume new investment at least earns the discount rate: past goodwill and idle capacity are not repeated.
+        worthwhile = wacc / max(target * m * (1 - TAX), 0.001)
         i = DCFInputs(
             revenue=year["revenue"], ebit_margin=now, debt=debt, cash_and_investments=cash + projects, minority_interest=minority,
-            shares=shares, growth=base + dg, target_ebit_margin=target * m, tax_rate=TAX, sales_to_capital=turnover,
+            shares=shares, growth=base + dg, target_ebit_margin=target * m, tax_rate=TAX, sales_to_capital=max(turnover, worthwhile),
             wacc=wacc, cost_of_equity=ke, terminal_growth=terminal + dt, terminal_roic=wacc + spread, **timing)
         r = models.dcf(i)
         v.cases[name] = QuickCase(name, v.method, i, max(r.value_per_share, 0), (
@@ -365,8 +382,8 @@ def _dcf(v, year, sheet, filings, end, shares, timing, ke, rf, market_cap, growt
     if implied is None and v.price > v.cases["base"].value or (implied or 0) > 0.25:
         v.cautions.insert(0, "These rules cannot explain the price. The market expects faster or longer growth, or higher "
                           "margins, than recent results show. Read the value as what recent results alone support, not as a target.")
-    v.summary.append(f"The price implies revenue growth of {implied:.1%} a year for five years; the base case has {base:.1%}."
-                     if implied is not None else "No plausible growth rate reconciles the base case with the price.")
+    v.summary.append(f"The price implies revenue growth of {implied:.1%} a year for five years; the rules would assume {base:.1%}."
+                     if implied is not None else "No plausible growth rate explains the price under these rules.")
 
 
 def _excess(v, equity, prior, shares, timing, ke, rf, roe, growth, margin) -> None:
@@ -390,7 +407,7 @@ def _excess(v, equity, prior, shares, timing, ke, rf, roe, growth, margin) -> No
         v.cautions.insert(0, "These rules cannot explain the price. The market expects faster or longer growth, or higher "
                           "returns, than recent results show. Read the value as what recent results alone support, not as a target.")
     if implied is not None:
-        v.summary.append(f"The price implies a lasting return on equity of {implied:.1%}; the base case starts at {base:.1%}.")
+        v.summary.append(f"The price implies a lasting return on equity of {implied:.1%}; the rules would start at {base:.1%}.")
 
 
 DISCOUNTS = {"bear": 0.45, "base": 0.20, "bull": 0.0}
@@ -407,14 +424,52 @@ def _net_assets(v, sheet, shares, end) -> None:
                    "The discounts are judgements. Indian holding companies have traded from above net assets to 60% below."]
 
 
-def industry(nse: NSE, symbol: str) -> str:
+def industries(nse: NSE) -> dict[str, str]:
+    """Industry of each Nifty 500 company, by symbol."""
     path = nse.dir / f"nifty500_{nse.today}.csv"
     if not path.exists():
         r = nse._get(f"{ARCHIVES}/content/indices/ind_nifty500list.csv")
         if r.status_code != 200:
-            return ""
+            return {}
         path.write_text(r.text)
-    return next((r["Industry"] for r in csv.DictReader(io.StringIO(path.read_text())) if r.get("Symbol") == symbol), "")
+    return {r["Symbol"]: r["Industry"] for r in csv.DictReader(io.StringIO(path.read_text())) if r.get("Symbol")}
+
+
+def industry(nse: NSE, symbol: str) -> str:
+    return industries(nse).get(symbol, "")
+
+
+def as_dict(found: Beta | None) -> dict | None:
+    return found and {"beta": found.beta, "correlation": found.correlation, "days": found.days, "label": found.label}
+
+
+def index_history(nse: NSE, p: Panel, name: str) -> np.ndarray:
+    """An index's closes on the panel's dates."""
+    memory = nse.__dict__.setdefault("_index_closes", {})
+    for d in p.dates:
+        if d not in memory:
+            closes = {}
+            for r in nse.indices(d) or []:
+                try:
+                    closes[r["Index Name"].lower()] = float(r["Closing Index Value"])
+                except (KeyError, ValueError):
+                    pass
+            memory[d] = closes
+    return np.array([memory[d].get(name.lower(), np.nan) for d in p.dates])
+
+
+def against_market(nse: NSE, p: Panel, v: Valuation, found: Beta | None) -> dict | None:
+    if v.symbol not in p.symbols:
+        return None
+    sector = SECTOR_INDEX.get(industry(nse, v.symbol))
+    closes = index_history(nse, p, sector) if sector else None
+    if closes is not None and np.isnan(closes).all():
+        sector = closes = None
+    out = measure(p.dates, p.close[:, p.column(v.symbol)], p.index, closes, as_dict(found))
+    first = v.prices[0][0] if v.prices else p.dates[0]
+    return out | {
+        "nifty_prices": [(d, float(x)) for d, x in zip(p.dates, p.index) if d >= first], "sector_index": sector,
+        "sector_prices": [(d, float(x)) for d, x in zip(p.dates, closes) if d >= first and not np.isnan(x)] if sector else []}
 
 
 def multiples(nse: NSE, p: Panel, v: Valuation, profit, equity, shares) -> list[dict]:

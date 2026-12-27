@@ -21,4 +21,4 @@ packages = ["valuation_agent", "valuation_agent.web"]
 
 [tool.setuptools.package-data]
 valuation_agent = ["trained/*"]
-"valuation_agent.web" = ["templates/*", "static/*"]
+"valuation_agent.web" = ["templates/*", "static/*", "static/ocr/*"]

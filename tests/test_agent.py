@@ -96,10 +96,11 @@ def test_full_run_writes_a_report(bench):
     assert bench.discount["net_debt_cr"] == 500  # borrowings of 1,000 less cash of 500
 
 
-def test_language_model_valuation_in_every_format(bench):
+def test_language_model_valuation_in_every_format(bench, monkeypatch):
     replay(bench, [[RECORD], [RATE], CASES, [("run_multiples", {"index": "Nifty IT"})], [SUBMIT]])
     prices = Panel([date(2026, 12, 23), date(2026, 12, 24)], ["TEST"], np.array([[98.0], [100.0]]), np.ones((2, 1)), np.ones(2))
-    v = from_workbench(bench, prices)
+    monkeypatch.setattr("valuation_agent.quick.industry", lambda nse, symbol: "")
+    v = from_workbench(bench, prices, {})
     assert v.model_text and v.value == pytest.approx(bench.submission["value_per_share"])
     assert ("Report R1, figures from pages 1", "https://example.com/ar.pdf") in v.sources
     for make in (documents.pdf, documents.docx, workbook.xlsx):
