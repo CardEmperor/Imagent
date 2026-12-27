@@ -1,33 +1,62 @@
-# Imagent: valuation agent and price forecasts for NSE companies
+# Imagent: valuation reports and price forecasts for NSE companies
 
-Two tools for companies on India's National Stock Exchange. Both run on your own machine, with no paid API.
-
-- **`value`**: an open-weight language model reads a company's annual report, sets out bear, base and bull cases, and
-  writes a valuation against the latest NSE close.
-- **`forecast`**: a model trained on past NSE prices gives monthly price ranges for the next six months, with a backtest
-  that says how far to trust them.
-
-Latest forecasts: [`forecasts/`](forecasts/).
-
-## Forecast prices
+Enter a stock symbol, get a valuation and a six-month price forecast as an Excel, PDF or Word file. Everything runs on your
+own computer, with no paid API.
 
 ```bash
 pip install -e .
-valuation-agent forecast              # companies with almost no debt, within 2% of their 52-week low
-valuation-agent forecast INFY TCS     # companies you choose
+valuation-agent serve
 ```
 
-The first run downloads about 750 days of NSE files and takes around ten minutes; later runs take about two.
-`--max-debt`, `--within` and `--min-market-cap` change the screen. Each run writes a report (`.md`) and the
-numbers (`.csv`).
+Then open http://127.0.0.1:8000. The first report of a day takes a minute or two, while NSE's prices load; later ones take seconds.
 
-**Method.** A stock's return over the next one to six months is forecast as the market's long-run drift plus its return
-relative to the market. The relative part is learned from every regularly traded NSE company since 2015, including those since
-delisted. A ridge regression and gradient-boosted trees compete on the earlier test years, and the winner is scored on later years
-it was not chosen on. Ranges come from past forecast errors, with separate ones for stocks near their 52-week low.
+| Command | What it does |
+| --- | --- |
+| `valuation-agent serve` | The web app |
+| `valuation-agent report INFY` | The same report from the command line, in all three formats |
+| `valuation-agent forecast` | Forecasts for companies with almost no debt near their 52-week low, or for symbols you name |
+| `valuation-agent value INFY` | A valuation by an open-weight language model that reads the annual report |
 
-**Accuracy.** Monthly share prices are close to unpredictable from past prices, and the backtest in every report shows it. The central
-forecast has not beaten "the price stays the same". The ranges have been about right.
+Latest screen and forecasts: [`forecasts/`](forecasts/).
+
+## The quick report
+
+The figures come from the results companies file with NSE in structured form, so no language model is involved. Fixed rules, stated in
+each report, turn them into bear, base and bull cases:
+
+- **Operating companies:** ten-year free cash flow. Base growth is halfway between recent growth and 10%, and the operating margin
+  stays at its level of the last twelve months. Projects under construction are added at cost.
+- **Banks and lenders:** excess returns on net worth.
+- **Holding companies:** net assets less a discount.
+
+You can replace the growth and margin in the web app or with `--growth` and `--margin`. In the Excel file every assumption is a blue
+cell, and the valuation is live formulas that follow it.
+
+The rules only see recent results. They value steady companies sensibly and fast-growing ones far below their price; the report says so
+when that happens. Insurers, loss-making companies and new listings get a price forecast but no valuation.
+
+## Forecast prices
+
+A small transformer reads each stock's last 64 weekly and month-end prices and returns a range for each of the next six months. It
+was trained on every regularly traded NSE company since 2015, including those since delisted. It ships with the package, so nothing
+needs training.
+
+It was compared with a linear model and gradient-boosted trees, refitting each January on what was known by then. It had the lowest
+error on 2018 to mid-2022, and again on 2023 to 2026:
+
+| Average over one to six months, 2023 to 2026 | Linear | Trees | Neural network |
+| --- | ---: | ---: | ---: |
+| Forecast error (pinball loss, lower is better) | 0.0585 | 0.0585 | 0.0569 |
+| Width of the 80% range, as a share of the price | 61% | 62% | 59% |
+| Prices that ended inside the range | 82% | 82% | 82% |
+| Rank correlation (0 is chance, 1 is perfect) | 0.095 | 0.083 | 0.100 |
+
+The gain is about 3% at three to six months and too small to be sure of at one month. **The central forecast is still no better than
+assuming the price stays the same.** The ranges are the useful part. Reinforcement learning was not used: it learns which trades to make,
+not how prices are distributed.
+
+`valuation-agent train` repeats the comparison on newer prices and replaces the model. It needs `pip install -e '.[train]'` and about an
+hour on a 4-core CPU.
 
 ## Value a company
 
@@ -55,7 +84,7 @@ valuation-agent value INFY --risk-free-rate 0.0727                  # instead of
 valuation-agent data INFY                                           # NSE data only, no model
 ```
 
-The model only chooses sources and assumptions. It cites each figure as printed, with its page, and the code rejects the whole entry
+The model only chooses sources and assumptions. It cites each figure as printed, with its page, and the code refuses it
 if that number is not on that page. This proves the number is in the report, not that it is the right line, so the code
 also checks units and columns (for example profit / shares against reported EPS), and the report lists every figure with its page.
 The code does all the arithmetic.
@@ -70,6 +99,14 @@ report. But it assumed margins well above anything the company has reported, ski
 unit wrong in its prose. The report now flags the kinds of slip that code can detect, at the top. Treat a small model's valuation as a
 first draft, and use the largest model your hardware runs well. That test took about 50 minutes on a 4-core CPU; use a GPU.
 
+To offer this in the web app as a "detailed" report, start it with `valuation-agent serve --detailed`; it takes the same
+`--base-url`, `--model` and `--context`.
+
+## Running the web app for other people
+
+It listens on your own computer only. `--host 0.0.0.0` opens it to your network, but it has no login: put it behind a reverse proxy
+with authentication first. One report is made at a time, because NSE limits how fast it answers.
+
 ## Where the data comes from
 
 | Input | Source |
@@ -77,7 +114,7 @@ first draft, and use the largest model your hardware runs well. That test took a
 | Prices, index levels, sector P/E and P/B | NSE's daily bhavcopy and index files |
 | Dividends, splits, bonuses, symbol changes | NSE corporate actions |
 | 52-week lows | NSE's daily 52-week file |
-| Debt for the screen | Half-yearly results filed with NSE |
+| Figures in quick reports, debt for the screen | Half-yearly results filed with NSE |
 | Annual reports | NSE filings or the company's investor-relations pages |
 | Government bond yield | Estimated from government bonds traded on NSE, to within about 0.2 points |
 

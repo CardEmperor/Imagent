@@ -1,13 +1,17 @@
 import json
 from datetime import date
 
+import numpy as np
 import pytest
 
+from valuation_agent import documents, workbook
 from valuation_agent.agent import AgentError, fit, run
+from valuation_agent.history import Panel
 from valuation_agent.llm import ChatModel, LLMError
 from valuation_agent.nse import CorporateAction
 from valuation_agent.output import markdown, record
 from valuation_agent.reports import Report, ReportStore
+from valuation_agent.service import from_workbench
 from valuation_agent.tools import Workbench
 
 from scripted import scripted_model
@@ -22,7 +26,7 @@ class FakeNSE:
     session = None
 
     def quote(self, symbol):
-        return {"symbol": symbol, "date": "2026-12-24", "close": 100.0}
+        return {"symbol": symbol, "name": "TEST LTD", "date": "2026-12-24", "close": 100.0}
 
     def corporate_actions(self, symbol):
         return [CorporateAction(date(2026, 6, 1), "Dividend - Rs 4 Per Share"),
@@ -89,6 +93,17 @@ def test_full_run_writes_a_report(bench):
     text = markdown(bench)
     assert "R1 p.1" in text and "2026-10-01: Demerger" in text and "lease liabilities" in text
     json.dumps(record(bench))
+    assert bench.discount["net_debt_cr"] == 500  # borrowings of 1,000 less cash of 500
+
+
+def test_language_model_valuation_in_every_format(bench):
+    replay(bench, [[RECORD], [RATE], CASES, [("run_multiples", {"index": "Nifty IT"})], [SUBMIT]])
+    prices = Panel([date(2026, 12, 23), date(2026, 12, 24)], ["TEST"], np.array([[98.0], [100.0]]), np.ones((2, 1)), np.ones(2))
+    v = from_workbench(bench, prices)
+    assert v.model_text and v.value == pytest.approx(bench.submission["value_per_share"])
+    assert ("Report R1, figures from pages 1", "https://example.com/ar.pdf") in v.sources
+    for make in (documents.pdf, documents.docx, workbook.xlsx):
+        assert len(make(v)) > 5000
 
 
 def test_unverifiable_figure_goes_back_as_an_error(bench):

@@ -313,11 +313,17 @@ class NSE:
 
     def result_filings(self, symbol: str) -> list[dict]:
         """Quarterly results filed since 2025, newest first, as iXBRL web documents."""
-        data = self._api("integrated-filing-results", index="equities", symbol=symbol.upper(),
-                         type="Integrated Filing- Financials", page=1, size=20, period_ended="all")
+        rows, page = [], 1
+        while page <= 4:  # 20 filings a page
+            data = self._api("integrated-filing-results", index="equities", symbol=symbol.upper(),
+                             type="Integrated Filing- Financials", page=page, size=20, period_ended="all")
+            found = data.get("data", [])
+            rows += found
+            if len(found) < 20:
+                break
+            page += 1
         return [{"quarter_end": r.get("qe_Date"), "basis": r.get("consolidated"),
-                 "audited": r.get("audited"), "url": _archive(r.get("ixbrl"))}
-                for r in data.get("data", [])]
+                 "audited": r.get("audited"), "url": _archive(r.get("ixbrl"))} for r in rows]
 
 
 def bond_yield(clean_price: float, coupon: float, years: float) -> float:

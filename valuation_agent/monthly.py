@@ -7,7 +7,7 @@ import io
 from calendar import monthrange
 from datetime import date
 
-from .forecast import HORIZONS, MIN_VALUE, Forecaster
+from .forecast import HORIZONS, MIN_VALUE, SavedForecaster
 from .output import DISCLAIMER, bullets, table
 from .screen import Candidate
 
@@ -22,7 +22,7 @@ def rupees(x: float) -> str:
     return f"{x:,.0f}" if x >= 1000 else f"{x:,.1f}" if x >= 100 else f"{x:,.2f}"
 
 
-def predict(f: Forecaster, symbols: list[str]) -> tuple[dict[str, list[dict]], dict[str, str]]:
+def predict(f: SavedForecaster, symbols: list[str]) -> tuple[dict[str, list[dict]], dict[str, str]]:
     done, failed = {}, {}
     for s in symbols:
         try:
@@ -55,7 +55,7 @@ def forecast_section(day: date, closes: dict[str, float], forecasts: dict[str, l
         "### 80% range (₹)", table(["Company"] + dates, ranges)])
 
 
-def accuracy_section(f: Forecaster) -> str:
+def accuracy_section(f: SavedForecaster) -> str:
     def rows(name):
         return [[f"{r['months_ahead']}", f"{r['typical_error']:.1%}", f"{r['typical_error_no_change']:.1%}",
                  f"{r['direction_right']:.0%}", f"{r['rose']:.0%}", f"{r['rank_correlation']:.2f}",
@@ -64,14 +64,14 @@ def accuracy_section(f: Forecaster) -> str:
               "Rank correlation", "Inside 80% range"]
     last = f.report["all"][0]
     return "\n\n".join([
-        f"The model was chosen on {f.report['chosen_on']} and then tested on months from {f.report['tested_from']}, "
-        f"refitted each January on what was known by then ({last['forecasts']:,} one-month forecasts).",
+        f"The neural network was tested on months from {f.report['tested_from']}, refitted each January on what was "
+        f"known by then ({last['forecasts']:,} one-month forecasts). The ranges were set on earlier years only.",
         "**Stocks within 5% of their 52-week low, like the ones above**", table(header, rows("near_low")),
         "**All NSE stocks with regular trading**", table(header, rows("all")),
         "Rank correlation is how well the model orders stocks from worst to best: 0 is chance, 1 is perfect."])
 
 
-def verdict(f: Forecaster) -> str:
+def verdict(f: SavedForecaster) -> str:
     """What the backtest says about the central forecasts, in a sentence."""
     r = f.report["near_low"]
     better = sum(x["typical_error"] < x["typical_error_no_change"] - .001 for x in r)
@@ -86,7 +86,7 @@ def verdict(f: Forecaster) -> str:
 
 
 def report(day: date, end: date, matches: list[Candidate], unchecked: list[Candidate], within: float,
-           max_debt: float, min_cap: float, f: Forecaster, forecasts: dict, failed: dict) -> str:
+           max_debt: float, min_cap: float, f: SavedForecaster, forecasts: dict, failed: dict) -> str:
     screen = [[c.symbol, rupees(c.close), rupees(c.low), f"{c.above_low:.1%}", f"{c.close / c.high - 1:.0%}",
                "none" if c.borrowings < .005 else f"{c.borrowings:,.2f}", f"{c.debt_to_equity:.2%}",
                f"{c.leases:,.0f}", "n/a" if c.half_year_profit is None else f"{c.half_year_profit:,.0f}",
@@ -107,9 +107,9 @@ def report(day: date, end: date, matches: list[Candidate], unchecked: list[Candi
                "Leases", "Half-year profit", "Market cap"], screen),
         "## How accurate is this?", accuracy_section(f),
         "## Method and limits", bullets([
-            "The model sees past prices and traded value only: returns over 1 to 12 months, volatility, distance from the "
+            "The model sees past prices and traded value only: the last 64 weekly and month-end prices, returns over 1 to 12 months, volatility, distance from the "
             "52-week high and low, and beta. It knows nothing of results, news or valuation.",
-            f"It learns from every NSE company trading over ₹{MIN_VALUE:g} crore a day since {f.panel.dates[0].year}, including those since "
+            f"It learns from every NSE company trading over ₹{MIN_VALUE:g} crore a day since {f.report['since']}, including those since "
             "delisted, which are held at their last price.",
             "Prices are adjusted for splits and bonuses. The week of a demerger, rights issue or capital reduction is given "
             "the market's return. Dividends are excluded.",

@@ -4,7 +4,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from .agent import AgentError, run
@@ -25,12 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--report", type=Path, action="append", default=[], help="a report PDF you already have")
     v.add_argument("--instructions", default="", help="anything the agent should take into account")
     v.add_argument("--risk-free-rate", type=float, help="as a decimal; default: estimated from bonds traded on NSE")
-    v.add_argument("--base-url", default=os.environ.get("VALUATION_LLM_URL", DEFAULT_URL),
-                   help="OpenAI-compatible server running the model (default: $VALUATION_LLM_URL or %(default)s)")
-    v.add_argument("--model", default=os.environ.get("VALUATION_LLM_MODEL", DEFAULT_MODEL),
-                   help="model name on that server (default: $VALUATION_LLM_MODEL or %(default)s)")
-    v.add_argument("--context", type=int, default=32768, help="the server's context window, in tokens")
-    v.add_argument("--max-turns", type=int, default=80)
+    add_model_options(v)
     d = commands.add_parser("data", help="print the NSE data for a symbol, without a model")
     d.add_argument("symbol")
     f = commands.add_parser("forecast", help="monthly price forecasts for the next six months, without a model server")
@@ -38,9 +33,27 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--within", type=float, default=.02, help="how close to the 52-week low (default: %(default)s)")
     f.add_argument("--max-debt", type=float, default=.01, help="borrowings / equity (default: %(default)s)")
     f.add_argument("--min-market-cap", type=float, default=1000, help="INR crore (default: %(default)s)")
-    f.add_argument("--since", type=int, default=2015, help="first year of prices to learn from (default: %(default)s)")
     f.add_argument("--out", type=Path, default=Path("forecasts"))
+    r = commands.add_parser("report", help="write a quick valuation and forecast as Excel, PDF or Word, without a model server")
+    r.add_argument("symbol")
+    r.add_argument("--format", choices=["xlsx", "pdf", "docx"], action="append", help="repeat for several (default: all)")
+    r.add_argument("--growth", type=float, help="base-case growth a year, as a decimal")
+    r.add_argument("--margin", type=float, help="operating margin, or return on equity for lenders, as a decimal")
+    r.add_argument("--out", type=Path, default=Path("valuations"))
+    w = commands.add_parser("serve", help="run the web application")
+    w.add_argument("--host", default="127.0.0.1", help="default: %(default)s, reachable from this computer only")
+    w.add_argument("--port", type=int, default=8000)
+    w.add_argument("--detailed", action="store_true", help="also offer reports by a language model")
+    add_model_options(w)
+    n = commands.add_parser("train", help="retrain the forecasting model (needs PyTorch; takes about an hour on a CPU)")
+    n.add_argument("--since", type=int, default=2015, help="first year of prices to learn from (default: %(default)s)")
     args = p.parse_args(argv)
+    simple = {"report": report, "serve": serve, "train": retrain}
+    if args.command in simple:
+        try:
+            return simple[args.command](args)
+        except (NSEError, ReportError, LLMError, OSError, ValueError) as e:
+            return fail(str(e))
     if args.command == "forecast":
         try:
             return forecast(args)
@@ -74,16 +87,93 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def forecast(args) -> int:
-    from . import monthly, screen
-    from .forecast import train
+def add_model_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--base-url", default=os.environ.get("VALUATION_LLM_URL", DEFAULT_URL),
+                   help="OpenAI-compatible server running the model (default: $VALUATION_LLM_URL or %(default)s)")
+    p.add_argument("--model", default=os.environ.get("VALUATION_LLM_MODEL", DEFAULT_MODEL),
+                   help="model name on that server (default: $VALUATION_LLM_MODEL or %(default)s)")
+    p.add_argument("--context", type=int, default=32768, help="the server's context window, in tokens")
+    p.add_argument("--max-turns", type=int, default=80)
+
+
+def log(line: str) -> None:
+    print(line, file=sys.stderr, flush=True)
+
+
+def report(args) -> int:
+    from . import quick
+    from .service import FORMATS, SYMBOL, Market, add_forecast
+
+    symbol = args.symbol.upper()
+    if not SYMBOL.fullmatch(symbol):
+        return fail(f"{args.symbol!r} is not an NSE symbol")
+    nse, panel, forecaster = Market(args.cache).get(log)
+    v = quick.value_company(nse, ReportStore(args.cache), panel, symbol, args.growth, args.margin)
+    add_forecast(v, forecaster)
+    args.out.mkdir(parents=True, exist_ok=True)
+    for kind in args.format or FORMATS:
+        path = args.out / f"{symbol.replace('&', 'and')}_{v.price_date}.{kind}"
+        path.write_bytes(FORMATS[kind][1](v))
+        print(path)
+    return 0
+
+
+def serve(args) -> int:
+    import threading
+
+    import waitress
+
+    from .service import Service
+    from .web import create_app
+
+    model = None
+    if args.detailed:
+        model = ChatModel(args.base_url, args.model, os.environ.get("VALUATION_LLM_API_KEY", ""))
+        model.check()
+    service = Service(args.cache, model, args.context)
+    service.start()
+
+    def warm() -> None:
+        try:
+            service.market.get(log)
+            log("market prices are loaded")
+        except NSEError as e:
+            log(f"could not load market prices yet: {e}")
+
+    threading.Thread(target=warm, daemon=True).start()
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        log("anyone who can reach this address can use the app: it has no login")
+    log(f"open http://{args.host}:{args.port}")
+    waitress.serve(create_app(service), host=args.host, port=args.port, threads=8, ident=None)
+    return 0
+
+
+def retrain(args) -> int:
+    from .forecast import MODEL_DIR, train
     from .history import build_panel
 
-    def log(line: str) -> None:
-        print(line, file=sys.stderr, flush=True)
-
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        return fail("training needs PyTorch: pip install -e '.[train]'")
     if not args.since <= date.today().year - 9:
         return fail("the backtest needs at least nine years of prices; use an earlier --since")
+    panel = build_panel(NSE(args.cache), date(args.since, 1, 1), log)
+    # Three years to learn from, then about half of the rest to set the ranges and half to test them.
+    first = args.since + 3
+    trained = train(panel, first, first + (panel.dates[-1].year - first + 2) // 2, log)
+    trained.save()
+    print(json.dumps(trained.comparison, indent=2))
+    print(MODEL_DIR)
+    return 0
+
+
+def forecast(args) -> int:
+    from . import monthly, screen
+    from .forecast import SavedForecaster
+    from .history import build_panel
+    from .service import HISTORY_DAYS
+
     nse, store = NSE(args.cache), ReportStore(args.cache)
     if not args.symbols:
         day, end, matches, unchecked = screen.low_debt_near_low(
@@ -93,11 +183,10 @@ def forecast(args) -> int:
             return fail("no company passes the screen")
     else:
         symbols = [s.upper() for s in args.symbols]
-    panel = build_panel(nse, date(args.since, 1, 1), log)
-    # Three years to learn from, then about half of the rest to choose the model and half to test it.
-    first = args.since + 3
-    split = first + (panel.dates[-1].year - first + 2) // 2
-    model = train(panel, first, split, log)
+    panel = build_panel(nse, date.today() - timedelta(days=HISTORY_DAYS), log)
+    model = SavedForecaster.load(panel)
+    if model is None:
+        return fail("the trained model is missing; run `valuation-agent train`")
     done, failed = monthly.predict(model, symbols)
     day = panel.dates[-1]
     closes = {s: float(panel.close[-1, panel.column(s)]) for s in done}

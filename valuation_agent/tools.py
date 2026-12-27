@@ -263,7 +263,7 @@ class Workbench:
 
     def set_discount_rate(self, risk_free_rate: float, equity_risk_premium: float, beta: float,
                           pre_tax_cost_of_debt: float, tax_rate: float, rationale: str) -> dict:
-        """Set the cost of equity (CAPM) and WACC. Weights use NSE market cap and recorded borrowings and leases.
+        """Set the cost of equity (CAPM) and WACC. Weights use NSE market cap and recorded debt net of cash.
 
         Args:
             risk_free_rate: From get_government_yield, as a decimal.
@@ -283,13 +283,15 @@ class Workbench:
                 raise FinancialsError(f"{name}={x} is outside {low}-{high}; rates are decimals")
         year, shares = self.financials.latest(), self._per_share_basis()["shares"]
         market_cap = shares * self._quote()["close"]
-        debt = year.values.get("borrowings", 0) + year.values.get("lease_liabilities", 0)
+        v = year.values
+        # Debt matched by cash and deposits does not make capital cheaper.
+        debt = max(v.get("borrowings", 0) + v.get("lease_liabilities", 0) - v.get("cash", 0) - v.get("investments", 0), 0)
         ke = models.cost_of_equity(risk_free_rate, beta, equity_risk_premium)
         self.discount = {
             "risk_free_rate": risk_free_rate, "equity_risk_premium": equity_risk_premium, "beta": beta,
             "pre_tax_cost_of_debt": pre_tax_cost_of_debt, "tax_rate": tax_rate, "cost_of_equity": ke,
             "wacc": models.wacc(ke, pre_tax_cost_of_debt, tax_rate, market_cap, debt),
-            "market_cap_cr": market_cap, "debt_cr": debt, "rationale": rationale}
+            "market_cap_cr": market_cap, "net_debt_cr": debt, "rationale": rationale}
         self.scenarios.clear()
         return self.discount
 

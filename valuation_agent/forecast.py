@@ -8,13 +8,17 @@ The ranges come from the errors the model made on months it had not seen.
 
 from __future__ import annotations
 
+import functools
+import json
 import warnings
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
 
+from . import neural
 from .history import Panel
 
 HORIZONS = (1, 2, 3, 4, 5, 6)
@@ -133,23 +137,63 @@ class Backtest:
     kind: str
     rows: list[int] = field(default_factory=list)
     predicted: list[np.ndarray] = field(default_factory=list)  # relative return, stocks x horizons
+    scale: list[np.ndarray] = field(default_factory=list)  # expected size of the error, stocks x horizons
 
 
-def walk_forward(p: Panel, data: list[Month], kind: str, first_year: int) -> Backtest:
+def spreads(m: Month) -> np.ndarray:
+    return np.column_stack([spread(m, i) for i in range(len(HORIZONS))])
+
+
+def neural_examples(p: Panel, months_: list[Month]) -> list[tuple]:
+    out = []
+    for m in months_:
+        if m.row < neural.STEPS:
+            continue
+        x, s = neural.inputs(p, m)
+        target = (m.future - m.market) / spreads(m)
+        out.append((x, s, target, np.full(len(x), 1000 / len(x))))
+    return out
+
+
+def predictor(p: Panel, known: list[Month], last: int, kind: str, log=lambda line: None):
+    """A function from a Month to (relative return, scale), learned from outcomes dated up to row `last`."""
+    if kind == "neural":
+        ends = [m.row for m in known]
+        clipped = []
+        for k, m in enumerate(known):
+            future = m.future.copy()
+            for i, h in enumerate(HORIZONS):
+                if k + h >= len(ends) or ends[k + h] > last:
+                    future[:, i] = np.nan
+            if np.isfinite(future).any():
+                clipped.append(Month(m.row, m.stocks, m.x, m.raw, future, m.market))
+        networks = neural.train(neural_examples(p, clipped), len(HORIZONS), log)
+
+        def predict(m: Month):
+            centre, width = neural.predict(networks, *neural.inputs(p, m))
+            return centre * spreads(m), width * spreads(m)
+
+        predict.networks = networks
+        return predict
+    models = [fit(known[: len(known) - h], i, kind) for i, h in enumerate(HORIZONS)]
+    return lambda m: (np.column_stack([model.predict(m.x) for model in models]), spreads(m))
+
+
+def walk_forward(p: Panel, data: list[Month], kind: str, first_year: int, log=lambda line: None) -> Backtest:
     """Refit every January on outcomes already known by then; forecast that year's months."""
     out = Backtest(kind)
     for year in range(first_year, p.dates[-1].year + 1):
         test = [k for k, m in enumerate(data) if p.dates[m.row].year == year]
         if not test:
             continue
-        columns = []
-        for i, h in enumerate(HORIZONS):
-            known = data[: max(test[0] - h + 1, 0)]  # the outcome falls on or before the first test origin
-            model = fit(known, i, kind)
-            columns.append([model.predict(data[k].x) for k in test])
-        for n, k in enumerate(test):
+        # Outcomes count as known if they fall on or before the first test origin.
+        predict = predictor(p, data[: test[0] + 1], data[test[0]].row, kind)
+        for k in test:
+            relative, scale = predict(data[k])
             out.rows.append(k)
-            out.predicted.append(np.column_stack([c[n] for c in columns]))
+            out.predicted.append(relative)
+            out.scale.append(scale)
+        log(f"  {kind}: {year} done")
     return out
 
 
@@ -181,11 +225,11 @@ def is_near_low(m: Month) -> np.ndarray:
 def errors(p, data, b, slope, use, i) -> np.ndarray:
     """Columns: standardised error, forecast, actual, month, spread, near the low. For horizon i."""
     parts = []
-    for k, f in zip(b.rows, b.predicted):
+    for k, f, scale in zip(b.rows, b.predicted, b.scale):
         m = data[k]
         if not use(m) or not np.isfinite(m.market[i]):
             continue
-        forecast, s = combine(p, m, f, slope)[:, i], spread(m, i)
+        forecast, s = combine(p, m, f, slope)[:, i], scale[:, i]
         parts.append(np.column_stack([(m.future[:, i] - forecast) / s, forecast, m.future[:, i],
                                       np.full(len(f), k), s, is_near_low(m)]))
     return np.concatenate(parts)
@@ -200,6 +244,12 @@ def bands(e: np.ndarray) -> dict[bool, np.ndarray]:
 def spread(m: Month, i: int) -> np.ndarray:
     vol = .5 * m.raw[:, 4] + .5 * m.raw[:, 5]
     return np.clip(vol, .15, 1.0) * (HORIZONS[i] / 12) ** .5
+
+
+def pinball(actual: np.ndarray, quantile: np.ndarray, q: float) -> float:
+    """The standard score for a published quantile; lower is better."""
+    gap = actual - quantile
+    return float(np.maximum(q * gap, (q - 1) * gap).mean())
 
 
 def score(e: np.ndarray, band: dict[bool, np.ndarray], near_only: bool) -> dict:
@@ -219,42 +269,98 @@ def score(e: np.ndarray, band: dict[bool, np.ndarray], near_only: bool) -> dict:
             "rank_positive_months": float(np.mean(np.array(ranks) > 0)),
             "direction_right": float(np.mean((forecast > 0) == (actual > 0))),
             "rose": float(np.mean(actual > 0)),
-            "coverage_80": float(np.mean((z >= low) & (z <= high)))}
+            "coverage_80": float(np.mean((z >= low) & (z <= high))),
+            "range_width": float(np.median(np.exp(centre + s * high) - np.exp(centre + s * low))),
+            "loss": float(np.mean([pinball(actual, centre + s * b, q) for q, b in ((.1, low), (.5, mid), (.9, high))]))}
+
+
+GRID = np.linspace(0, 1, 201)
+MODEL_DIR = Path(__file__).parent / "trained"
 
 
 @dataclass
-class Forecaster:
+class SavedForecaster:
+    """The trained neural model applied to today's prices."""
+
     panel: Panel
-    data: list[Month]
-    kind: str
+    network: neural.Saved
     slope: np.ndarray
-    residuals: list[dict[bool, np.ndarray]]  # see bands(), by horizon
-    models: list
+    residuals: list[dict[bool, np.ndarray]]  # quantiles at GRID, by horizon and nearness to the 52-week low
+    drift: float  # Nifty log return a month
     report: dict
+
+    @classmethod
+    def load(cls, panel: Panel, folder: Path = MODEL_DIR) -> SavedForecaster | None:
+        if not (folder / "network.onnx").exists():
+            return None
+        saved = json.loads((folder / "forecaster.json").read_text())
+        return cls(panel, neural.Saved(folder / "network.onnx"), np.array(saved["slope"]),
+                   [{True: np.array(b["near_low"]), False: np.array(b["other"])} for b in saved["residuals"]],
+                   saved["drift"], saved["report"])
+
+    @functools.cached_property
+    def _now(self) -> tuple[Month, np.ndarray, np.ndarray]:
+        row = len(self.panel.dates) - 1
+        x, usable = features(self.panel, row)
+        stocks = np.flatnonzero(usable)
+        nothing = np.full((len(stocks), len(HORIZONS)), np.nan)
+        m = Month(row, stocks, scaled(x[stocks]), x[stocks], nothing, nothing[0] if len(stocks) else nothing)
+        centre, width = self.network.predict(*neural.inputs(self.panel, m))
+        relative = centre * spreads(m)
+        middle = relative.mean(0)
+        return m, self.drift * np.array(HORIZONS) + middle + self.slope * (relative - middle), width * spreads(m)
 
     def forecast(self, symbol: str) -> list[dict]:
         """One entry per horizon, or ValueError when the history is too short or thin."""
-        m = self.data[-1]
+        m, centre, scale = self._now
         j = self.panel.symbols.index(symbol) if symbol in self.panel.symbols else -1
         at = np.flatnonzero(m.stocks == j)
         if not len(at):
             raise ValueError(f"lacks a year of regular trading above ₹{MIN_VALUE:g} crore a day")
         at = at[0]
-        relative = np.column_stack([model.predict(m.x) for model in self.models])
-        centre = combine(self.panel, m, relative, self.slope)[at]
         price, near, out = self.panel.close[m.row, j], bool(is_near_low(m)[at]), []
         for i, h in enumerate(HORIZONS):
-            z, s = self.residuals[i][near], spread(m, i)[at]
-            low, mid, high = centre[i] + s * np.quantile(z, [.1, .5, .9])
-            out.append({"months": h, "price": price * np.exp(mid), "low": price * np.exp(low),
-                        "high": price * np.exp(high), "chance_of_rise": float(np.mean(centre[i] + s * z > 0))})
+            path = centre[at, i] + scale[at, i] * self.residuals[i][near]
+            low, mid, high = np.interp([.1, .5, .9], GRID, path)
+            out.append({"months": h, "price": float(price * np.exp(mid)), "low": float(price * np.exp(low)),
+                        "high": float(price * np.exp(high)), "chance_of_rise": float(1 - np.interp(0, path, GRID))})
         return out
 
+    def describe(self) -> str:
+        """What the test says about these forecasts, for readers of a report."""
+        r = self.report["all"]
+        inside = [x["coverage_80"] for x in r]
+        better = np.mean([x["typical_error"] / x["typical_error_no_change"] for x in r]) < .99
+        return (f"From a neural network trained on NSE prices to {self.report['trained_to']}. Tested on "
+                f"{self.report['tested_from']} onwards, which it had not seen, prices ended inside the 80% range "
+                f"{min(inside):.0%} to {max(inside):.0%} of the time. The central forecast was "
+                + ("slightly more accurate than" if better else "no more accurate than")
+                + " assuming the price stays the same, so use the range. The model sees prices only, not results or news.")
 
-def train(p: Panel, first_test_year: int, split_year: int, log=lambda line: None) -> Forecaster:
-    """Pick the model on test years before `split_year`; report on the years from it, which it never saw."""
-    data = months(p)
 
+@dataclass
+class Trained:
+    """What training produces: the comparison of models, and the network to ship."""
+
+    comparison: dict
+    networks: list
+    slope: np.ndarray
+    residuals: list[dict[bool, np.ndarray]]
+    drift: float
+    report: dict
+
+    def save(self, folder: Path = MODEL_DIR) -> None:
+        folder.mkdir(parents=True, exist_ok=True)
+        neural.export(self.networks, folder / "network.onnx")
+        (folder / "forecaster.json").write_text(json.dumps({
+            "slope": self.slope.round(4).tolist(), "drift": round(self.drift, 6), "report": self.report,
+            "comparison": self.comparison,
+            "residuals": [{"near_low": np.quantile(b[True], GRID).round(4).tolist(),
+                           "other": np.quantile(b[False], GRID).round(4).tolist()} for b in self.residuals]}, indent=1))
+
+
+def assess(p: Panel, data: list[Month], b: Backtest, split_year: int) -> tuple[dict, dict, np.ndarray]:
+    """(scores before the split, scores after it, slopes). The bands and slopes use only the years before."""
     def before(m):
         # Outcomes up to six months on must also fall before the split.
         return p.dates[m.row].year < split_year - 1 or (
@@ -263,25 +369,38 @@ def train(p: Panel, first_test_year: int, split_year: int, log=lambda line: None
     def after(m):
         return p.dates[m.row].year >= split_year
 
-    tested = {}
-    for kind in ("ridge", "trees"):
-        log(f"backtesting {kind}")
-        b = walk_forward(p, data, kind, first_test_year)
-        s = slopes(p, data, b, before)
-        error = np.mean([np.abs(e[:, 2] - e[:, 1]).mean() / np.abs(e[:, 2]).mean()
-                         for e in (errors(p, data, b, s, before, i) for i in range(len(HORIZONS)))])
-        tested[kind] = (error, b, s)
-    kind = min(tested, key=lambda k: tested[k][0])
-    _, b, s = tested[kind]
-    report = {"model": kind, "chosen_on": f"{first_test_year} to mid-{split_year - 1}",
-              "tested_from": split_year, "slope": s.round(3).tolist(), "all": [], "near_low": []}
+    s = slopes(p, data, b, before)
+    seen, unseen = {"all": [], "near_low": []}, {"all": [], "near_low": []}
     for i in range(len(HORIZONS)):
-        band = bands(errors(p, data, b, s, before, i))
-        unseen = errors(p, data, b, s, after, i)
-        for name in ("all", "near_low"):
-            report[name].append({"months_ahead": HORIZONS[i], **score(unseen, band, name == "near_low")})
-    # The live forecast may use everything known today.
-    s = slopes(p, data, b, lambda m: True)
-    residuals = [bands(errors(p, data, b, s, lambda m: True, i)) for i in range(len(HORIZONS))]
-    models = [fit(data[:-1], i, kind) for i in range(len(HORIZONS))]
-    return Forecaster(p, data, kind, s, residuals, models, report)
+        past, future = errors(p, data, b, s, before, i), errors(p, data, b, s, after, i)
+        band = bands(past)
+        for name in seen:
+            seen[name].append({"months_ahead": HORIZONS[i], **score(past, band, name == "near_low")})
+            unseen[name].append({"months_ahead": HORIZONS[i], **score(future, band, name == "near_low")})
+    return seen, unseen, s
+
+
+def train(p: Panel, first_test_year: int, split_year: int, log=lambda line: None,
+          backtests: dict[str, Backtest] | None = None) -> Trained:
+    """Backtest every kind of model, then fit the neural one on everything known today."""
+    data = months(p)
+    comparison, tests = {}, dict(backtests or {})
+    for kind in ("ridge", "trees", "neural"):
+        if kind not in tests:
+            log(f"backtesting {kind}")
+            tests[kind] = walk_forward(p, data, kind, first_test_year, log)
+        seen, unseen, _ = assess(p, data, tests[kind], split_year)
+        comparison[kind] = {name: {k: round(float(np.mean([r[k] for r in scores["all"]])), 5)
+                                   for k in ("loss", "range_width", "coverage_80", "rank_correlation", "typical_error")}
+                            for name, scores in (("before_split", seen), ("after_split", unseen))}
+    b = tests["neural"]
+    _, unseen, _ = assess(p, data, b, split_year)
+    slope = slopes(p, data, b, lambda m: True)
+    residuals = [bands(errors(p, data, b, slope, lambda m: True, i)) for i in range(len(HORIZONS))]
+    log("fitting the final network")
+    networks = predictor(p, data, len(p.dates), "neural", log).networks
+    rounded = {name: [{k: round(v, 4) if isinstance(v, float) else v for k, v in r.items()} for r in rows]
+               for name, rows in unseen.items()}
+    report = {"model": "neural network", "tested_from": split_year, "first_test_year": first_test_year,
+              "since": p.dates[0].year, "trained_to": p.dates[-1].isoformat(), **rounded}
+    return Trained(comparison, networks, slope, residuals, drift(p, len(p.dates) - 1), report)
