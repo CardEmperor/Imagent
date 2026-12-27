@@ -90,8 +90,8 @@ function addRow({ symbol = "", quantity = null, cost = null, sure = true } = {})
   };
   const box = input(symbol, "NSE symbol", { maxLength: 20, spellcheck: false });
   box.setAttribute("list", "all-symbols");
-  input(quantity, "Quantity", { type: "number", min: 0, step: "any" });
-  input(cost, "Average price in rupees", { type: "number", min: 0, step: "any" });
+  input(quantity, "Quantity", { placeholder: "Quantity", type: "number", min: 0, step: "any" });
+  input(cost, "Average price in rupees", { placeholder: "Average price", type: "number", min: 0, step: "any" });
   const name = element("td", "");
   const describe = () => {
     const company = listed?.find((c) => c.symbol === box.value.trim().toUpperCase());
