@@ -6,6 +6,9 @@ from datetime import date, timedelta
 
 import numpy as np
 
+FOOTNOTE = ("¹ Weekly beta is the figure earlier versions of this report called beta: the covariance of the {what}'s weekly log returns with "
+            "the Nifty 50's, divided by the variance of the Nifty 50's, from weekly closes over the past year adjusted for splits and "
+            "bonuses. The valuation's discount rate used a weekly beta, pulled towards 1, until the daily beta replaced it.")
 PERIODS = ((1, "1 month"), (3, "3 months"), (6, "6 months"), (12, "1 year"))
 
 
@@ -36,8 +39,11 @@ def rsi(closes: np.ndarray, n: int = 14) -> float | None:
     return float(100 * a / (a + b)) if a + b > 0 else 50.0
 
 
-def measure(dates: list[date], closes, nifty, sector=None) -> dict:
-    """Returns against the indices, risk over the past year and trend. Values are None when history is too short."""
+def measure(dates: list[date], closes, nifty, sector=None, daily=None) -> dict:
+    """Returns against the indices, risk over the past year and trend. Values are None when history is too short.
+
+    `daily` is the beta from daily returns (see beta.py), as {"beta", "correlation", "days", "label"}.
+    """
     closes, nifty = np.asarray(closes, float), np.asarray(nifty, float)
     sector = None if sector is None else np.asarray(sector, float)
     out: dict = {"returns": []}
@@ -49,14 +55,14 @@ def measure(dates: list[date], closes, nifty, sector=None) -> dict:
     c, m = closes[year], nifty[year]
     ok = ~np.isnan(c)
     c, m = c[ok], m[ok]
-    out |= dict.fromkeys(("beta", "correlation", "volatility", "nifty_volatility", "worst_fall", "nifty_worst_fall", "rsi",
+    out |= {k: (daily or {}).get(k) for k in ("beta", "correlation", "days", "label")}
+    out |= dict.fromkeys(("weekly_beta", "volatility", "nifty_volatility", "worst_fall", "nifty_worst_fall", "rsi",
                           "average_10", "average_40", "high", "low"))
     out["weeks"] = len(c)
     if len(c) >= 26:
         a, b = np.diff(np.log(c)), np.diff(np.log(m))
         if a.std() > 0:
-            out["beta"] = float(np.cov(a, b)[0, 1] / b.var(ddof=1))
-            out["correlation"] = float(np.corrcoef(a, b)[0, 1])
+            out["weekly_beta"] = float(np.cov(a, b)[0, 1] / b.var(ddof=1))
         out["volatility"], out["nifty_volatility"] = (float(x.std(ddof=1) * 52**.5) for x in (a, b))
         out["worst_fall"], out["nifty_worst_fall"] = (float((x / np.maximum.accumulate(x) - 1).min()) for x in (c, m))
         out["rsi"] = rsi(c)
@@ -85,11 +91,14 @@ def indicators(p: dict, price: float, what: str = "share") -> list[tuple[str, st
     """(name, value, what it means) for a table."""
     out = []
     if p["beta"] is not None:
-        out.append(("Beta", f"{p['beta']:.2f}", f"A 10% move in the Nifty 50 has come with a move of about {abs(p['beta']) * 10:.0f}% "
+        out.append((f"Beta, daily returns over {p['label']}", f"{p['beta']:.2f}", f"A 10% move in the Nifty 50 has come with a move of about {abs(p['beta']) * 10:.0f}% "
                     + ("the other way" if p["beta"] < 0 else "the same way") + " on average"))
         c = p["correlation"]
-        out.append(("Correlation with the Nifty 50", f"{c:.2f}", "Follows the market closely" if c > .7 else
-                    "Partly follows the market" if c > .4 else "Mostly moves for its own reasons"))
+        if c is not None:
+            out.append(("Correlation with the Nifty 50", f"{c:.2f}", "Follows the market closely" if c > .7 else
+                        "Partly follows the market" if c > .4 else "Mostly moves for its own reasons"))
+    if p["weekly_beta"] is not None:
+        out.append(("Weekly beta¹", f"{p['weekly_beta']:.2f}", "The earlier measure; see the footnote"))
     if p["volatility"] is not None:
         out.append(("Volatility a year", f"{p['volatility']:.0%}", f"Nifty 50: {p['nifty_volatility']:.0%}"))
         out.append(("Largest fall in the past year", f"{p['worst_fall']:.0%}", f"Nifty 50: {p['nifty_worst_fall']:.0%}"))
@@ -118,3 +127,7 @@ def verdict(p: dict, name: str = "The share") -> str:
             return (f"{name} returned {r['stock']:+.0%} over {r['period'].replace('1 year', 'the past year')}, "
                     f"{how} the Nifty 50's {r['nifty']:+.0%}. Dividends are not included.")
     return f"{name} has too little price history to compare with the Nifty 50."
+
+
+def footnote(p: dict, what: str = "share") -> str:
+    return FOOTNOTE.format(what=what) if p["weekly_beta"] is not None else ""

@@ -1,7 +1,5 @@
 import io
 import json
-import subprocess
-import sys
 import zipfile
 from datetime import date
 
@@ -12,7 +10,6 @@ import pytest
 from valuation_agent import performance, portfolio
 from valuation_agent.history import sample_days
 from valuation_agent.portfolio import PortfolioError, analyse, clean, points
-from valuation_agent.publish import PublishError, add_browser_python
 
 DAYS = sample_days(date(2025, 7, 25), date(2026, 12, 24))
 N = len(DAYS)
@@ -21,13 +18,17 @@ NIFTY = 25000 * np.exp(np.cumsum(rng.normal(0, .015, N)))
 
 
 def company(closes, name="Name Ltd", sector="Power", traded=1e9, **more):
-    return {"name": name, "sector": sector, "traded": traded, "estimate": None, "forecast": None,
+    return {"beta": None, "name": name, "sector": sector, "traded": traded, "estimate": None, "forecast": None,
             "closes": [None if np.isnan(x) else float(x) for x in closes], **more}
+
+
+def daily(x):
+    return {"beta": x, "correlation": .9, "days": 245, "label": "1 year"}
 
 
 NEW = np.where(np.arange(N) < N - 15, np.nan, 50.0)
 SNAPSHOT = {"dates": [d.isoformat() for d in DAYS], "nifty": NIFTY.tolist(), "companies": {
-    "INDEX": company(NIFTY / 100), "DOUBLE": company(NIFTY**2 / NIFTY[-1]**2 * 200, sector="Healthcare"),
+    "INDEX": company(NIFTY / 100, beta=daily(1)), "DOUBLE": company(NIFTY**2 / NIFTY[-1]**2 * 200, sector="Healthcare", beta=daily(2)),
     "THIN": company(np.linspace(300, 100, N), sector="", traded=50_000), "NEW": company(NEW),
     "RATED": company(np.full(N, 100.0), estimate=60.0, forecast=[80, 101, 130])}}
 PRICE = NIFTY[-1] / 100
@@ -39,7 +40,7 @@ def holding(symbol, quantity=None, cost=None):
 
 def test_measures_against_a_market_it_follows_exactly():
     p = performance.measure(DAYS, NIFTY**2, NIFTY)
-    assert p["beta"] == pytest.approx(2) and p["correlation"] == pytest.approx(1)
+    assert p["weekly_beta"] == pytest.approx(2) and p["beta"] is None
     year = p["returns"][-1]
     assert year["stock"] == pytest.approx((1 + year["nifty"]) ** 2 - 1)
     assert p["volatility"] == pytest.approx(2 * p["nifty_volatility"])
@@ -90,7 +91,18 @@ def test_totals_weights_and_history():
 def test_missing_quantities_mean_equal_sizes():
     p = analyse([holding("INDEX", 10), holding("DOUBLE")], SNAPSHOT)
     assert p.equal and [h.weight for h in p.holdings] == pytest.approx([.5, .5]) and p.invested is None
-    assert p.performance["beta"] == pytest.approx(1.5, abs=.15)
+    assert p.performance["beta"] == pytest.approx(1.5)
+    assert p.performance["weekly_beta"] == pytest.approx(1.5, abs=.15)
+    assert "about -15%" in " ".join(points(p))
+
+
+def test_both_betas_are_shown_and_the_weekly_one_is_defined_in_a_footnote():
+    p = analyse([holding("INDEX", 10), holding("RATED", 1)], SNAPSHOT)  # RATED has no daily beta
+    assert p.performance["beta"] == pytest.approx(1)
+    section = next(s for s in portfolio.sections(p) if s.title.startswith("Performance"))
+    names = [row[0] for b in section.blocks if isinstance(b, portfolio.Table) for row in b.rows]
+    assert "Beta, daily returns over 1 year" in names and "Weekly beta¹" in names
+    assert section.blocks[-1].startswith("¹ Weekly beta") and "weekly closes over the past year" in section.blocks[-1]
 
 
 def test_thin_trading_concentration_and_new_listings_are_pointed_out():
@@ -107,35 +119,12 @@ def test_only_unknown_symbols_is_an_error():
 @pytest.mark.parametrize("rows", [[holding("INDEX", 10, 100), holding("DOUBLE", 5, 100), holding("RATED", 7, 90)], [holding("INDEX")],
                                   [holding("NEW", 10, 40)]])
 def test_files_and_page(rows):
-    page, make = portfolio.from_browser(json.dumps(rows), json.dumps(SNAPSHOT))
-    assert {b["kind"] for b in json.loads(page)["blocks"]} >= {"text", "list", "table", "chart"}
-    assert make("pdf").startswith(b"%PDF") and zipfile.ZipFile(io.BytesIO(make("docx")))
     p = analyse(rows, SNAPSHOT)
+    make = {k: f(p) for k, f in portfolio.FORMATS.items()}.get
+    assert {b["kind"] for b in json.loads(json.dumps(portfolio.for_page(p)))["blocks"]} >= {"text", "list", "table", "chart"}
+    assert make("pdf").startswith(b"%PDF") and zipfile.ZipFile(io.BytesIO(make("docx")))
     data = make("xlsx")
     shown, live = (openpyxl.load_workbook(io.BytesIO(data), data_only=x)["Holdings"] for x in (True, False))
     total = f"H{len(rows) + 2}"
     assert shown[total].value == pytest.approx(p.value) and live[total].value.startswith("=SUM(")
 
-
-def test_browser_copy_needs_nothing_else_from_the_package():
-    code = ("import sys; from valuation_agent import portfolio; "
-            "print(*sorted(m for m in sys.modules if m.startswith('valuation_agent.')), 'requests' in sys.modules)")
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.split()
-    assert out == [f"valuation_agent.{m}" for m in ("charts", "performance", "portfolio", "rendering")] + ["False"]
-
-
-def test_browser_python_needs_the_pure_wheels(tmp_path):
-    source = tmp_path / "pyodide"
-    source.mkdir()
-    for name in ("pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip"):
-        (source / name).touch()
-    names = ("numpy", "matplotlib", "lxml", "pillow", "charset-normalizer", "typing-extensions")
-    (source / "pyodide-lock.json").write_text(json.dumps({"packages": {n: {"depends": [], "file_name": f"{n}.whl"} for n in names}}))
-    for n in names:
-        (source / f"{n}.whl").touch()
-    with pytest.raises(PublishError, match="pip download"):
-        add_browser_python(source, tmp_path / "out")
-    for n in ("reportlab", "python_docx", "xlsxwriter"):
-        (source / f"{n}-1.0-py3-none-any.whl").touch()
-    add_browser_python(source, tmp_path / "out2")
-    assert "valuation_agent/portfolio.py" in zipfile.ZipFile(tmp_path / "out2" / "analysis.zip").namelist()

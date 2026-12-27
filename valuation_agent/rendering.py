@@ -1,7 +1,4 @@
-"""Write titled sections of text, tables and charts as a Word document or a PDF.
-
-Imports nothing from the rest of the package but charts, so that it also runs in a browser.
-"""
+"""Write titled sections of text, tables and charts as a Word document or a PDF."""
 
 from __future__ import annotations
 

@@ -16,6 +16,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from . import models
+from .beta import MIN_DAYS, Beta, compute, daily_panel
 from .financials import FIELDS, Financials, FinancialsError
 from .llm import Tool
 from .models import DCFInputs, ExcessReturnInputs
@@ -72,6 +73,8 @@ class Workbench:
     discount: dict | None = None
     scenarios: dict[str, Scenario] = field(default_factory=dict)
     multiples: list[dict] = field(default_factory=list)
+    betas: dict[str, Beta] | None = None  # from daily returns; computed on first use
+    beta_years: int = 1
     risk_free_rate: float | None = None  # set by the user, overrides the estimate
     submission: dict | None = None
 
@@ -85,13 +88,15 @@ class Workbench:
             {"ex_date": a.ex_date.isoformat(), "purpose": a.purpose, "share_factor": round(a.share_factor, 4),
              "dividend": a.dividend} for a in actions]}
 
-    def get_price_risk(self, benchmark: str = "Nifty 50") -> dict:
-        """Two-year weekly beta, volatility and returns against an NSE index, adjusted for splits and bonuses.
-
-        Args:
-            benchmark: NSE index name, e.g. "Nifty 50".
-        """
-        return self.nse.price_risk(self.symbol, benchmark)
+    def get_price_risk(self) -> dict:
+        """Beta against the Nifty 50 from daily returns, adjusted for splits and bonuses, and the earlier weekly beta."""
+        if self.betas is None:
+            self.betas = compute(daily_panel(self.nse, self.beta_years), self.beta_years)
+        found = self.betas.get(self.symbol)
+        if found is None:
+            raise NSEError(f"{self.symbol} has under {MIN_DAYS} daily returns; use a comparable company's beta or 1.0, and say so")
+        return {"beta": round(found.beta, 3), "adjusted_beta": round(found.beta * 2 / 3 + 1 / 3, 3), "correlation": round(found.correlation, 3),
+                "daily_returns": found.days, "window": found.label, "weekly_two_year": self.nse.price_risk(self.symbol)}
 
     def get_index_multiples(self, index: str) -> dict:
         """An NSE index's P/E, P/B and dividend yield now and over the last three years.

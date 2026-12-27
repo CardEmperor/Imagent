@@ -12,8 +12,7 @@ from ..quick import Valuation
 from ..service import FORMATS, Busy, Job, Service
 
 
-def create_app(service: Service | None) -> Flask:
-    """`service` is None only when the page is rendered for the static site."""
+def create_app(service: Service) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
@@ -28,7 +27,7 @@ def create_app(service: Service | None) -> Flask:
 
     @app.get("/")
     def index():
-        return render_template("index.html", static=False, portfolio=True, detailed=service.model is not None)
+        return render_template("index.html", detailed=service.model is not None)
 
     @app.get("/api/symbols")
     def symbols():
@@ -143,9 +142,9 @@ def summary_of(v: Valuation) -> dict:
                   for n in documents.CASES if n in v.cases],
         "forecast": [{"date": f"{d:%d %b %Y}", "price": f["price"], "low": f["low"], "high": f["high"],
                       "chance_of_rise": f["chance_of_rise"]} for d, f in documents.forecast_dates(v)],
-        "has_chart": bool(v.prices),
         "performance": {
             "verdict": performance.verdict(v.performance), "sector": v.performance["sector_index"],
-            "returns": v.performance["returns"], "indicators": performance.indicators(v.performance, v.price)}
+            "returns": v.performance["returns"], "indicators": performance.indicators(v.performance, v.price),
+            "footnote": performance.footnote(v.performance)}
         if v.performance else None,
     }

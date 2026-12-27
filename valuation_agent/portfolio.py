@@ -1,4 +1,4 @@
-"""Analyse a list of holdings and write it up. Runs on a server or, unchanged, in a browser.
+"""Analyse a list of holdings and write it up.
 
 The market data comes as one plain dictionary, `snapshot` below, so nothing here touches the network.
 """
@@ -6,7 +6,6 @@ The market data comes as one plain dictionary, `snapshot` below, so nothing here
 from __future__ import annotations
 
 import io
-import json
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -108,7 +107,7 @@ def clean(rows) -> list[tuple[str, float | None, float | None]]:
 
 
 def analyse(rows, snapshot: dict) -> Portfolio:
-    """`snapshot`: {"dates", "nifty", "companies": {symbol: {"name", "sector", "closes", "traded", "estimate", "forecast"}}}."""
+    """`snapshot`: {"dates", "nifty", "companies": {symbol: {"name", "sector", "closes", "traded", "beta", "estimate", "forecast"}}}."""
     entered, companies = clean(rows), snapshot["companies"]
     dates = [date.fromisoformat(d) for d in snapshot["dates"]]
     nifty = np.array(snapshot["nifty"], float)
@@ -124,7 +123,7 @@ def analyse(rows, snapshot: dict) -> Portfolio:
         price = float(closes[-1])
         holdings.append(Holding(symbol, c["name"], c.get("sector") or "Not classified", price,
                                 EQUAL / price if equal else quantity, cost, closes, c["traded"], c.get("estimate"), c.get("forecast"),
-                                performance=performance.measure(dates, closes, nifty)))
+                                performance=performance.measure(dates, closes, nifty, daily=c.get("beta"))))
     total = sum(h.value for h in holdings)
     for h in holdings:
         h.weight = h.value / total
@@ -142,10 +141,15 @@ def analyse(rows, snapshot: dict) -> Portfolio:
         history = np.sum([filled[h.symbol] * h.quantity for h in old], axis=0)
         history[:start] = np.nan
         _risk(old, [filled[h.symbol] for h in old], performance.weekly(dates), start)
+    # Beta is linear, so a portfolio's is the average of its holdings', by weight.
+    measured = [h for h in holdings if h.performance["beta"] is not None]
+    covered = sum(h.weight for h in measured)
+    daily = {"beta": sum(h.weight * h.performance["beta"] for h in measured) / covered, "label": measured[0].performance["label"]
+             } if covered > .5 else None
     sectors: dict[str, float] = {}
     for h in holdings:
         sectors[h.sector] = sectors.get(h.sector, 0) + h.weight
-    return Portfolio(dates, holdings, unknown, equal, nifty, history, left_out, performance.measure(dates, history, nifty),
+    return Portfolio(dates, holdings, unknown, equal, nifty, history, left_out, performance.measure(dates, history, nifty, daily=daily),
                      sorted(sectors.items(), key=lambda x: -x[1]))
 
 
@@ -258,7 +262,9 @@ def sections(p: Portfolio) -> list[Section]:
             Table(["Period", "Portfolio", "Nifty 50", "Ahead of the Nifty 50"], [
                 [r["period"], signed(r["stock"]), signed(r["nifty"]),
                  "n/a" if None in (r["stock"], r["nifty"]) else f"{(r['stock'] - r['nifty']) * 100:+.0f} points"] for r in perf["returns"]]),
-            Table(["Indicator", "Value", "What it means"], [list(x) for x in shown], words=(2,))]))
+            Table(["Indicator", "Value", "What it means"], [list(x) for x in shown], words=(2,)),
+            "The portfolio's beta is the average of its holdings' daily betas, weighted by value."]
+            + ([note] if (note := performance.footnote(perf, "portfolio")) else [])))
     out.append(Section("Where the money and the risk are", [
         charts.shares([(h.symbol, h.weight, h.risk) for h in p.holdings[:15]]),
         "Risk is each holding's part of the portfolio's weekly ups and downs over the past year."
@@ -316,9 +322,9 @@ def xlsx(p: Portfolio) -> bytes:
     s = book.add_worksheet("Holdings")
     s.set_column(0, 0, 16)
     s.set_column(1, 2, 28)
-    s.set_column(3, 16, 14)
+    s.set_column(3, 17, 14)
     heads = ["Symbol", "Company", "Sector", "Quantity", "Average cost", "Price", "Invested", "Value", "Gain", "Share of total",
-             "Share of risk", "1 year", "Nifty 50, 1 year", "Beta", "Rule-based value", "Low, 6 months", "High, 6 months"]
+             "Share of risk", "1 year", "Nifty 50, 1 year", "Beta, daily", "Weekly beta¹", "Rule-based value", "Low, 6 months", "High, 6 months"]
     for c, h in enumerate(heads):
         s.write_string(0, c, h, f["head"] if c > 2 else f["headleft"])
     n = len(p.holdings)
@@ -335,8 +341,8 @@ def xlsx(p: Portfolio) -> bytes:
         s.write_number(r, 5, h.price, f["in"])
         s.write_formula(r, 7, f"=D{a}*F{a}", f["whole"], h.value)
         s.write_formula(r, 9, f"=H{a}/H${n + 2}", f["pct"], h.weight)
-        extra = (h.risk, h.year, nifty, h.performance["beta"], h.estimate, *((h.forecast[0], h.forecast[2]) if h.forecast else (None, None)))
-        for c, (x, kind) in enumerate(zip(extra, ("pct", "pct", "pct", "two", "rupee", "rupee", "rupee")), 10):
+        extra = (h.risk, h.year, nifty, h.performance["beta"], h.performance["weekly_beta"], h.estimate, *((h.forecast[0], h.forecast[2]) if h.forecast else (None, None)))
+        for c, (x, kind) in enumerate(zip(extra, ("pct", "pct", "pct", "two", "two", "rupee", "rupee", "rupee")), 10):
             if x is not None:
                 s.write_number(r, c, x, f[kind])
     s.write_string(n + 1, 0, "Total", f["bold"])
@@ -346,6 +352,7 @@ def xlsx(p: Portfolio) -> bytes:
     s.write_formula(n + 1, 7, f"=SUM(H2:H{n + 1})", f["total"], p.value)
     if p.equal:
         s.write_string(n + 3, 0, "Quantities were missing, so each holding is set to ₹1,00,000. Type your own in the blue cells.", f["text"])
+    s.write_string(n + 5, 0, performance.FOOTNOTE.format(what="share"), f["text"])
     s.freeze_panes(1, 1)
 
     s = book.add_worksheet("Sectors")
@@ -384,9 +391,3 @@ def for_page(p: Portfolio) -> dict:
             blocks.append({"section": s.title, "kind": kind, "body": b.hex() if kind == "chart" else
                            {"header": b.header, "rows": b.rows, "words": list(b.words)} if kind == "table" else b})
     return {"headline": headline(p), "blocks": blocks, "price_date": p.dates[-1].isoformat()}
-
-
-def from_browser(rows_json: str, snapshot_json: str):
-    """Entry point for the public site: (page JSON, a function giving each file's bytes)."""
-    p = analyse(json.loads(rows_json), json.loads(snapshot_json))
-    return json.dumps(for_page(p)), lambda kind: FORMATS[kind](p)

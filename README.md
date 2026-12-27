@@ -1,17 +1,15 @@
 # Imagent: valuation reports and price forecasts for NSE companies
 
-**Public site: https://cardemperor.github.io/Imagent/**. Look up any of the 1,000 most-traded companies; nothing to install. To link to
-one company, add its symbol: `https://cardemperor.github.io/Imagent/#INFY`.
-
-Enter a stock symbol, get a valuation and a six-month price forecast as an Excel, PDF or Word file. You can also
-run everything on your own computer, with no paid API.
+Enter a stock symbol, get a valuation and a six-month price forecast as an Excel, PDF or Word file. Everything runs on
+your own computer, with no paid API. The app answers only to the computer it runs on.
 
 ```bash
 pip install -e .
 valuation-agent serve
 ```
 
-Then open http://127.0.0.1:8000 on the same computer. The first report of a day takes a minute or two, while NSE's prices load; later ones take seconds.
+Then open http://127.0.0.1:8000 on the same computer. The very first report takes around five minutes, because it downloads a year of NSE's daily files; each further year for beta adds
+about four. After that, the first report of a day takes under a minute and later ones seconds.
 
 | Command | What it does |
 | --- | --- |
@@ -28,9 +26,7 @@ The **My portfolio** tab takes screenshots of your holdings, a broker's CSV file
 an Excel, PDF or Word report: gains against cost, performance and risk against the Nifty 50, how the money and the risk are spread, thinly
 traded holdings, and each share's trend, rule-based value and forecast range.
 
-Screenshots are read in your browser and never uploaded. On the public site the whole analysis runs in the browser too, so your holdings
-do not leave your device; the first analysis downloads about 30 MB. When you run the app yourself, the holdings you confirm go to your
-own server, which keeps them in memory only.
+Everything stays on your computer. The app keeps your holdings in memory only, and never writes them to disk.
 
 Text recognition can misread a number or a name. Anything uncertain is highlighted, but check every row. The performance shown follows the
 shares you hold now, not your past trades.
@@ -47,6 +43,16 @@ each report, turn them into bear, base and bull cases:
 
 Each report also compares the share with the Nifty 50 and its sector index over one month to a year, with beta, volatility, largest fall,
 10 and 40-week averages and relative strength.
+
+**Beta** is computed from NSE's daily bhavcopy files: daily percentage returns on closes adjusted for splits and bonuses, then
+Cov(share, Nifty 50) / Var(Nifty 50). The window is one year, about 247 returns; `--beta-years 3` uses more, up to five. The valuation's
+discount rate uses this beta, pulled towards 1 when the share follows the market only loosely. The weekly beta that earlier versions used is still
+shown, with a footnote defining it.
+
+```bash
+valuation-agent beta                      # every NSE stock, as CSV
+valuation-agent beta INFY TCS --beta-years 3 --out beta.csv
+```
 
 You can replace the growth and margin in the web app or with `--growth` and `--margin`. In the Excel file every assumption is a blue
 cell, and the valuation is live formulas that follow it.
@@ -122,17 +128,6 @@ first draft, and use the largest model your hardware runs well. That test took a
 
 To offer this in the web app as a "detailed" report, start it with `valuation-agent serve --detailed`; it takes the same
 `--base-url`, `--model` and `--context`.
-
-## The public site
-
-GitHub builds the site after each trading day and serves it free, with the workflow in `.github/workflows/site.yml`. The reports are
-finished files, so visitors cannot change a valuation's assumptions on the page; the Excel file lets them do that. To turn it on in a copy of this
-repository, set **Settings > Pages > Source** to **GitHub Actions**. `valuation-agent publish` builds the same site in a folder.
-
-## Running the web app for other people
-
-It listens on your own computer only. `--host 0.0.0.0` opens it to your network, but it has no login: put it behind a reverse proxy
-with authentication first. One report is made at a time, because NSE limits how fast it answers.
 
 ## Where the data comes from
 

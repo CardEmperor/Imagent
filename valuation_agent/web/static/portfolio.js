@@ -1,9 +1,7 @@
-// The portfolio page. Uses $, element, fill, show, request and isStatic from app.js, and parseHoldings from holdings.js.
+// The portfolio page. Uses $, element, fill, show and request from app.js, and parseHoldings from holdings.js.
 const assets = document.currentScript.src.replace(/portfolio\.js.*$/, "");
 let listed = null; // [{symbol, name, price}] of every company
-let market = null; // the public site's data, as text for the worker
 let reader = null; // text recognition, started on the first picture
-let analyst = null; // the public site's Python worker
 
 const tabs = [$("tab-company"), $("tab-portfolio")];
 function select(tab, focus) {
@@ -21,18 +19,10 @@ for (const t of tabs) {
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") select(tabs[1 - tabs.indexOf(t)], true);
   });
 }
-document.addEventListener("show-company", () => select(tabs[0]));
 
 async function companyList() {
   if (listed) return listed;
-  if (isStatic) {
-    const response = await fetch("market.json").catch(() => null);
-    if (!response?.ok) throw new Error("The market data could not be loaded. Check your connection, then try again.");
-    market = await response.text();
-    listed = Object.entries(JSON.parse(market).companies).map(([symbol, c]) => ({ symbol, name: c.name, price: c.closes.at(-1) }));
-  } else {
-    listed = await request("/api/companies");
-  }
+  listed = await request("/api/companies");
   $("all-symbols").replaceChildren(...listed.map((c) => {
     const option = element("option", c.name);
     option.value = c.symbol;
@@ -178,21 +168,7 @@ function holdings() {
 
 const progress = (text) => show("portfolio-status", text);
 
-// Public site: Python in a worker. The page never sends the holdings anywhere.
-function ask(message) {
-  analyst ??= new Worker(assets + "portfolio-worker.js", { type: "module" });
-  return new Promise((resolve, reject) => {
-    analyst.onmessage = ({ data }) => {
-      if (data.step) progress(data.step);
-      else if (data.error) reject(new Error(data.error));
-      else resolve(data);
-    };
-    analyst.onerror = () => { analyst = null; reject(new Error("The analysis could not start. Reload the page and try again.")); };
-    analyst.postMessage(message);
-  });
-}
-
-async function onServer(rows) {
+async function analyse(rows) {
   let job = await request("/api/portfolios", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ holdings: rows }) });
   while (job.status === "waiting" || job.status === "working") {
     progress(job.step);
@@ -200,41 +176,12 @@ async function onServer(rows) {
     job = await request(`/api/reports/${job.id}`);
   }
   if (job.status === "failed") throw new Error(job.error);
-  return { page: job.portfolio, link: (kind) => `/reports/${job.id}.${kind}` };
-}
-
-async function inBrowser(rows) {
-  await companyList();
-  const { page } = await ask({ holdings: JSON.stringify(rows), market });
-  return { page: JSON.parse(page), link: null };
-}
-
-function save(bytes, name, type) {
-  const link = element("a", "");
-  link.href = URL.createObjectURL(new Blob([bytes], { type }));
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  return { page: job.portfolio, id: job.id };
 }
 
 function download(kind, label, result) {
   const link = element("a", `Download ${label}`);
-  link.href = result.link ? result.link(kind) : "#";
-  if (!result.link) {
-    link.setAttribute("role", "button");
-    link.addEventListener("click", async (event) => {
-      event.preventDefault();
-      try {
-        progress(`Making the ${label} file…`);
-        const { file } = await ask({ kind });
-        save(file, `portfolio_${result.page.price_date}.${kind}`, "application/octet-stream");
-      } catch (error) {
-        show("portfolio-error", error.message);
-      } finally {
-        progress("");
-      }
-    });
-  }
+  link.href = `/reports/${result.id}.${kind}`;
   return link;
 }
 
@@ -284,7 +231,7 @@ $("holdings-form").addEventListener("submit", (event) => {
     $("portfolio-report").hidden = true;
     try {
       progress("Starting…");
-      const result = await (isStatic ? inBrowser(rows) : onServer(rows));
+      const result = await analyse(rows);
       draw(result);
       $("portfolio-headline").textContent = result.page.headline;
       $("portfolio-downloads").replaceChildren(download("xlsx", "Excel", result), download("pdf", "PDF", result), download("docx", "Word", result));

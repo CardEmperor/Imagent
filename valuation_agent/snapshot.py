@@ -6,14 +6,15 @@ import warnings
 
 import numpy as np
 
+from .beta import Beta
 from .forecast import SavedForecaster
 from .history import Panel
 from .nse import NSE
-from .quick import industries
+from .quick import as_dict, industries
 
 
 def take(nse: NSE, panel: Panel, forecaster: SavedForecaster | None, names: dict[str, str],
-         estimates: dict[str, float], only: list[str] | None = None) -> dict:
+         estimates: dict[str, float], betas: dict[str, Beta], only: list[str] | None = None) -> dict:
     """Every company that traded on the last day, or those in `only`. `estimates`: rule-based values by symbol."""
     sectors = industries(nse)
     with warnings.catch_warnings():
@@ -34,5 +35,5 @@ def take(nse: NSE, panel: Panel, forecaster: SavedForecaster | None, names: dict
         companies[symbol] = {
             "name": names[symbol], "sector": sectors.get(symbol, ""), "traded": round(float(traded[j])),
             "closes": [None if np.isnan(x) else round(float(x), 2) for x in panel.close[:, j]],
-            "estimate": None if value is None else round(value, 2), "forecast": forecast}
+            "beta": as_dict(betas.get(symbol)), "estimate": None if value is None else round(value, 2), "forecast": forecast}
     return {"dates": [d.isoformat() for d in panel.dates], "nifty": [round(float(x), 2) for x in panel.index], "companies": companies}

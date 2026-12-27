@@ -132,9 +132,13 @@ def _performance(s, f, v: Valuation) -> None:
             s.write_formula(r, 3, f"=B{r + 1}-C{r + 1}", f["pct"], x["stock"] - x["nifty"])
     for c, h in enumerate(("Indicator", "Value", "What it means")):
         s.write(8, c, h, f["head"] if c == 1 else f["headleft"])
-    for r, row in enumerate(performance.indicators(p, v.price), 9):
+    lines = performance.indicators(p, v.price)
+    for r, row in enumerate(lines, 9):
         for c, x in enumerate(row):
             s.write_string(r, c, x, f["text"])
+    if note := performance.footnote(p):
+        s.merge_range(10 + len(lines), 0, 13 + len(lines), 6, "", f["wrap"])
+        s.write_string(10 + len(lines), 0, note, f["wrap"])
 
 
 def _when(d: date):

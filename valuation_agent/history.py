@@ -42,10 +42,14 @@ def closes(nse: NSE, day: date) -> dict | None:
     path = nse.dir / f"closes_{day:%Y%m%d}.json"
     if path.exists():
         return json.loads(path.read_text())
-    if day >= date(2024, 7, 8):  # NSE's current file format
+    if day >= date(2024, 7, 8):  # the CM-UDiFF common bhavcopy
+        raw = nse.dir / f"BhavCopy_NSE_CM_0_0_0_{day:%Y%m%d}_F_0000.csv"
+        had = raw.exists()
         rows, names = nse.equities(day), ("TckrSymb", "SctySrs", "ClsPric", "TtlTrfVal", "ISIN")
     else:
         name = f"cm{day:%d%b%Y}".upper().replace("CM", "cm", 1) + "bhav.csv"
+        raw = nse.dir / name
+        had = raw.exists()
         rows = nse._daily_file(f"{ARCHIVES}/content/historical/EQUITIES/{day:%Y}/{day:%b}".upper()
                                .replace("HTTPS://NSEARCHIVES.NSEINDIA.COM/CONTENT/HISTORICAL",
                                         f"{ARCHIVES}/content/historical") + f"/{name}.zip", name, day)
@@ -67,6 +71,8 @@ def closes(nse: NSE, day: date) -> dict | None:
                     out["value"][r[symbol]] = round(float(r[value]) / 1e7, 4)
     if out or (nse.today - day).days > 7:
         path.write_text(json.dumps(out))
+        if not had and (nse.today - day).days > 10:  # what is needed is kept; years of whole files would fill the disk
+            raw.unlink(missing_ok=True)
     return out
 
 
@@ -79,6 +85,11 @@ def sample_days(first: date, last: date) -> list[date]:
             days.add(day)
         day += timedelta(days=1)
     return sorted(days)
+
+
+def every_day(first: date, last: date) -> list[date]:
+    """Weekends too: NSE has traded on Sundays, for a Budget or at Diwali."""
+    return [first + timedelta(days=k) for k in range((last - first).days + 1)]
 
 
 def _load(nse: NSE, day: date) -> tuple[date, dict] | None:
@@ -122,12 +133,20 @@ def renames(nse: NSE) -> list[tuple[date, str, str]]:
     return sorted(out)
 
 
-def build_panel(nse: NSE, first: date, log=lambda line: None) -> Panel:
+def build_panel(nse: NSE, first: date, log=lambda line: None, daily: bool = False) -> Panel:
+    """Prices since `first`: every trading day if `daily`, else Fridays and month-ends."""
     last, *_ = nse.trading_day(nse.today)
-    days = sample_days(first, last)
-    log(f"loading {len(days)} dates of NSE prices since {first} (cached after the first run)")
+    days = every_day(first, last) if daily else sample_days(first, last)
+    log(f"loading {len(days)} {'days' if daily else 'dates'} of NSE prices since {first} (cached after the first run)")
+
+    def load(day: date) -> tuple[date, dict] | None:
+        if not daily:
+            return _load(nse, day)
+        data = closes(nse, day)  # None on a holiday: the next return then spans it, for the share and the index alike
+        return (day, data) if data else None
+
     with ThreadPoolExecutor(4) as pool:
-        loaded = dict(x for x in pool.map(lambda d: _load(nse, d), days) if x)
+        loaded = dict(x for x in pool.map(load, days) if x)
     dates = sorted(loaded)
     changes = renames(nse)
     actions = market_actions(nse, first, last)

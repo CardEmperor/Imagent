@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from .agent import AgentError, run
+from .beta import MIN_DAYS, YEARS, compute, daily_panel
 from .llm import DEFAULT_MODEL, DEFAULT_URL, ChatModel, LLMError
 from .nse import NSE, NSEError
 from .output import DISCLAIMER, markdown, record
@@ -40,21 +41,19 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--growth", type=float, help="base-case growth a year, as a decimal")
     r.add_argument("--margin", type=float, help="operating margin, or return on equity for lenders, as a decimal")
     r.add_argument("--out", type=Path, default=Path("valuations"))
-    w = commands.add_parser("serve", help="run the web application")
-    w.add_argument("--host", default="127.0.0.1", help="default: %(default)s, reachable from this computer only")
+    w = commands.add_parser("serve", help="run the web application, on this computer only")
     w.add_argument("--port", type=int, default=8000)
     w.add_argument("--detailed", action="store_true", help="also offer reports by a language model")
     add_model_options(w)
-    b = commands.add_parser("publish", help="build a public website of finished reports, as plain files")
-    b.add_argument("symbols", nargs="*", help="only these; default: the most-traded companies")
-    b.add_argument("--count", type=int, default=1000, help="how many companies (default: %(default)s)")
-    b.add_argument("--out", type=Path, default=Path("site"))
-    b.add_argument("--browser-python", type=Path, metavar="DIR",
-                   help="an unpacked Pyodide release, to include the portfolio page (see .github/workflows/site.yml)")
+    z = commands.add_parser("beta", help="beta of every NSE stock, or the ones named, from daily bhavcopy files, as CSV")
+    z.add_argument("symbols", nargs="*")
+    z.add_argument("--out", type=Path, help="write to this file instead of the screen")
+    for x in (v, r, w, z):
+        x.add_argument("--beta-years", type=int, choices=YEARS, default=1, help="years of daily returns for beta (default: %(default)s)")
     n = commands.add_parser("train", help="retrain the forecasting model (needs PyTorch; takes about an hour on a CPU)")
     n.add_argument("--since", type=int, default=2015, help="first year of prices to learn from (default: %(default)s)")
     args = p.parse_args(argv)
-    simple = {"report": report, "serve": serve, "publish": publish, "train": retrain}
+    simple = {"report": report, "serve": serve, "beta": betas, "train": retrain}
     if args.command in simple:
         try:
             return simple[args.command](args)
@@ -74,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         model = ChatModel(args.base_url, args.model, os.environ.get("VALUATION_LLM_API_KEY", ""))
         model.check()
-        bench.risk_free_rate = args.risk_free_rate
+        bench.risk_free_rate, bench.beta_years = args.risk_free_rate, args.beta_years
         bench._quote()  # a wrong symbol fails here, before the model starts
         instructions = args.instructions
         for path in args.report:
@@ -113,8 +112,9 @@ def report(args) -> int:
     symbol = args.symbol.upper()
     if not SYMBOL.fullmatch(symbol):
         return fail(f"{args.symbol!r} is not an NSE symbol")
-    nse, panel, forecaster = Market(args.cache).get(log)
-    v = quick.value_company(nse, ReportStore(args.cache), panel, symbol, args.growth, args.margin)
+    market = Market(args.cache, args.beta_years)
+    nse, panel, forecaster = market.get(log)
+    v = quick.value_company(nse, ReportStore(args.cache), panel, symbol, args.growth, args.margin, betas=market.betas(log))
     add_forecast(v, forecaster)
     args.out.mkdir(parents=True, exist_ok=True)
     for kind in args.format or FORMATS:
@@ -136,32 +136,43 @@ def serve(args) -> int:
     if args.detailed:
         model = ChatModel(args.base_url, args.model, os.environ.get("VALUATION_LLM_API_KEY", ""))
         model.check()
-    service = Service(args.cache, model, args.context)
+    service = Service(args.cache, model, args.context, beta_years=args.beta_years)
     service.start()
 
     def warm() -> None:
         try:
-            service.market.get(log)
-            log("market prices are loaded")
+            service.market.betas(log)
+            log("market prices and betas are ready")
         except NSEError as e:
             log(f"could not load market prices yet: {e}")
 
     threading.Thread(target=warm, daemon=True).start()
-    if args.host not in ("127.0.0.1", "localhost", "::1"):
-        log("anyone who can reach this address can use the app: it has no login")
-    log(f"open http://{args.host}:{args.port}")
-    waitress.serve(create_app(service), host=args.host, port=args.port, threads=8, ident=None)
+    log(f"open http://127.0.0.1:{args.port} on this computer")
+    waitress.serve(create_app(service), host="127.0.0.1", port=args.port, threads=8, ident=None)
     return 0
 
 
-def publish(args) -> int:
-    from .publish import PublishError, build
+def betas(args) -> int:
+    import csv
+    import io
 
-    try:
-        made = build(args.cache, args.out, args.count, [s.upper() for s in args.symbols], browser_python=args.browser_python, log=log)
-    except PublishError as e:
-        return fail(str(e))
-    print(f"{made} reports in {args.out}")
+    nse = NSE(args.cache)
+    found = compute(daily_panel(nse, args.beta_years, log), args.beta_years)
+    symbols = [s.upper() for s in args.symbols] or sorted(found)
+    text = io.StringIO()
+    w = csv.writer(text, lineterminator="\n")
+    w.writerow(["symbol", "beta", "correlation", "daily_returns", "window_years"])
+    for s in symbols:
+        if s in found:
+            b = found[s]
+            w.writerow([s, round(b.beta, 4), round(b.correlation, 4), b.days, b.years])
+        else:
+            log(f"no beta for {s}: not on NSE, or under {MIN_DAYS} daily returns")
+    if args.out:
+        args.out.write_text(text.getvalue())
+        print(args.out)
+    else:
+        print(text.getvalue(), end="")
     return 0
 
 

@@ -105,7 +105,8 @@ def performance_section(v: Valuation) -> Section:
     return Section("Performance against the Nifty 50", [
         performance.verdict(p), charts.rebased(lines), Table(header, rows),
         Table(["Indicator", "Value", "What it means"], [list(x) for x in performance.indicators(p, v.price)], words=(2,)),
-        "Risk and trend use weekly closes over the past year. They describe the past and do not predict returns."])
+        "Volatility, falls and trend use weekly closes over the past year. They describe the past and do not predict returns."]
+        + ([note] if (note := performance.footnote(p)) else []))
 
 
 def report(v: Valuation) -> Report:
