@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NSE company valuation reports</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<main>
+  <h1>NSE company valuation reports</h1>
+  <p class="lead">Enter a stock symbol to get a valuation and a six-month price forecast as an Excel, PDF or Word file.</p>
+
+  <form id="form" autocomplete="off">
+    <div class="row">
+      <div class="field grow">
+        <label for="symbol">NSE symbol</label>
+        <input id="symbol" name="symbol" list="symbols" required maxlength="20" placeholder="INFY" spellcheck="false" autocapitalize="characters">
+        <datalist id="symbols"></datalist>
+      </div>
+      <button type="submit" id="go">Generate report</button>
+    </div>
+    {% if detailed %}
+    <fieldset>
+      <legend>Report type</legend>
+      <label class="choice"><input type="radio" name="type" value="quick" checked> Quick: fixed rules applied to the company's filed results, about a minute</label>
+      <label class="choice"><input type="radio" name="type" value="detailed"> Detailed: a language model reads the annual report, minutes to an hour</label>
+    </fieldset>
+    {% endif %}
+    <details id="assumptions">
+      <summary>Change the main assumptions</summary>
+      <p class="hint">Leave blank to use recent results. These apply to quick reports.</p>
+      <div class="row">
+        <div class="field">
+          <label for="growth">Growth a year, %</label>
+          <input id="growth" type="number" step="0.1" min="-30" max="50">
+        </div>
+        <div class="field">
+          <label for="margin">Operating margin, or return on equity for banks and lenders, %</label>
+          <input id="margin" type="number" step="0.1" min="0" max="80">
+        </div>
+      </div>
+    </details>
+  </form>
+
+  <p id="status" role="status" aria-live="polite" hidden></p>
+  <p id="error" role="alert" hidden></p>
+
+  <article id="report" hidden>
+    <h2 id="name" tabindex="-1"></h2>
+    <p id="headline"></p>
+    <div class="downloads" id="downloads"></div>
+    <section id="cautions" hidden>
+      <h3>Check before relying on this</h3>
+      <ul></ul>
+    </section>
+    <section id="summary"><h3>Summary</h3></section>
+    <section id="valuation" hidden>
+      <h3>Valuation</h3>
+      <div class="scroll"><table>
+        <thead><tr><th scope="col">Case</th><th scope="col" class="n">Value per share</th><th scope="col" class="n">Against the price</th><th scope="col">What it assumes</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
+    <section id="forecast">
+      <h3>Price history and forecast</h3>
+      <img id="chart" alt="" hidden>
+      <div class="scroll"><table>
+        <thead><tr><th scope="col">Date</th><th scope="col" class="n">Central forecast</th><th scope="col" class="n">80% range</th><th scope="col" class="n">Chance of a rise</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p id="note" class="hint"></p>
+    </section>
+  </article>
+
+  <footer>For education and research only. Not investment advice. Consult a SEBI-registered adviser before investing.</footer>
+</main>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

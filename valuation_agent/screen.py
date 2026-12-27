@@ -14,7 +14,7 @@ from .nse import ARCHIVES, NSE, NSEError, _date, _number, share_factor
 from .reports import ReportError, ReportStore
 
 UNITS = {"lakhs": "lakh", "crores": "crore", "millions": "million", "thousands": "thousand",
-         "billions": "billion", "actual": "unit"}
+         "billions": "billion", "actual": "unit", "actuals": "unit"}
 
 
 @dataclass
@@ -75,10 +75,16 @@ def last_half_year(day: date) -> date:
     raise AssertionError
 
 
+def filing_unit(text: str) -> str | None:
+    """The unit of a results filing's figures; filings before mid-2025 give it with the currency."""
+    m = (re.search(r"Level of rounding[^|\n]*\| *(\w+)", text)
+         or re.search(r"presentation currency \| *INR *\(in (\w+)\)", text))
+    return UNITS.get(m[1].lower()) if m else None
+
+
 def read_balance_sheet(text: str) -> dict:
     """Debt, equity, profit and share capital from the text of an Ind AS results filing."""
-    m = re.search(r"Level of rounding[^|\n]*\| *(\w+)", text)
-    unit = UNITS.get(m[1].lower()) if m else None
+    unit = filing_unit(text)
     if not unit:
         raise ValueError("the filing does not state its unit")
 

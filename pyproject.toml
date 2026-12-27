@@ -7,13 +7,18 @@ name = "valuation-agent"
 version = "0.1.0"
 description = "Values and forecasts NSE-listed companies with open-weight models and NSE data"
 requires-python = ">=3.11"
-dependencies = ["beautifulsoup4>=4.12", "numpy>=1.26", "pydantic>=2.7", "pypdfium2>=4.30", "requests>=2.32", "scikit-learn>=1.5"]
+dependencies = ["beautifulsoup4>=4.12", "flask>=3", "matplotlib>=3.8", "numpy>=1.26", "onnxruntime>=1.18", "pydantic>=2.7", "pypdfium2>=4.30", "python-docx>=1.1", "reportlab>=4", "requests>=2.32", "scikit-learn>=1.5", "waitress>=3", "xlsxwriter>=3.2"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["openpyxl>=3.1", "pytest>=8"]
+train = ["torch>=2.4", "onnx>=1.16", "onnxscript>=0.1"]
 
 [project.scripts]
 valuation-agent = "valuation_agent.cli:main"
 
 [tool.setuptools]
-packages = ["valuation_agent"]
+packages = ["valuation_agent", "valuation_agent.web"]
+
+[tool.setuptools.package-data]
+valuation_agent = ["trained/*"]
+"valuation_agent.web" = ["templates/*", "static/*"]

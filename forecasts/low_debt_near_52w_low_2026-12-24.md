@@ -2,7 +2,7 @@
 
 31 companies closed within 2% of their 52-week low with borrowings under 1% of equity; 22 have none. 29 have enough price history to forecast.
 
-**In testing, the central forecasts were no more accurate than assuming the price stays where it is, and less accurate at 3, 4, 5, 6 months ahead.** Do not trade on them. The 80% ranges are the useful part: in testing, prices ended inside them 77% to 81% of the time.
+**In testing, the central forecasts were no more accurate than assuming the price stays where it is, and less accurate at 4, 5, 6 months ahead.** Do not trade on them. The 80% ranges are the useful part: in testing, prices ended inside them 76% to 81% of the time.
 
 ## Forecasts
 
@@ -10,69 +10,69 @@
 
 | Company | Close | 24 Jan 2027 | 24 Feb 2027 | 24 Mar 2027 | 24 Apr 2027 | 24 May 2027 | 24 Jun 2027 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| HAVELLS | 1,018 | 1,020 | 1,028 | 1,028 | 1,037 | 1,038 | 1,038 |
-| SUPREMEIND | 2,892 | 2,902 | 2,925 | 2,925 | 2,932 | 2,933 | 2,938 |
-| HINDCOPPER | 377.5 | 378.5 | 382.1 | 378.3 | 375.2 | 369.2 | 367.0 |
-| ZFCVINDIA | 1,951 | 1,954 | 1,968 | 1,971 | 1,978 | 1,983 | 1,981 |
-| METROBRAND | 807.5 | 808.0 | 812.0 | 815.1 | 817.4 | 818.7 | 821.4 |
-| PGHH | 6,620 | 6,610 | 6,614 | 6,605 | 6,556 | 6,548 | 6,507 |
-| BASF | 2,894 | 2,894 | 2,918 | 2,925 | 2,943 | 2,944 | 2,951 |
-| JSWDULUX | 251.8 | 252.0 | 254.2 | 254.8 | 255.7 | 255.5 | 254.8 |
-| INDIAMART | 1,446 | 1,447 | 1,453 | 1,455 | 1,457 | 1,461 | 1,465 |
-| ESABINDIA | 4,976 | 4,987 | 5,036 | 5,048 | 5,074 | 5,080 | 5,102 |
-| BATAINDIA | 583.0 | 583.2 | 585.9 | 587.1 | 587.8 | 589.9 | 591.9 |
-| SKFINDIA | 1,370 | 1,373 | 1,382 | 1,387 | 1,392 | 1,397 | 1,402 |
-| INTELLECT | 480.5 | 476.4 | 472.0 | 469.2 | 465.9 | 460.0 | 454.7 |
-| SHARDACROP | 625.2 | 622.1 | 624.6 | 620.9 | 615.2 | 607.4 | 598.0 |
-| NEWGEN | 367.4 | 365.0 | 365.9 | 362.8 | 358.0 | 355.4 | 347.6 |
-| VSTIND | 186.7 | 187.0 | 188.6 | 189.0 | 190.4 | 191.1 | 191.6 |
-| ROUTE | 412.4 | 411.5 | 413.1 | 412.3 | 412.2 | 413.2 | 412.6 |
-| HEIDELBERG | 113.5 | 113.6 | 114.2 | 114.5 | 114.5 | 115.0 | 115.5 |
-| MEDIASSIST | 244.4 | 244.2 | 245.0 | 244.5 | 243.1 | 244.9 | 244.5 |
-| SCILAL | 34.43 | 34.42 | 34.78 | 34.87 | 34.81 | 34.95 | 35.01 |
-| JAICORPLTD | 78.98 | 79.00 | 79.41 | 79.38 | 79.62 | 79.82 | 79.97 |
-| DHANUKA | 836.2 | 835.4 | 843.2 | 845.1 | 851.0 | 851.5 | 850.8 |
-| ZEEL | 59.38 | 59.12 | 59.53 | 58.97 | 57.96 | 57.79 | 57.37 |
-| IRCTC | 425.4 | 425.4 | 427.3 | 428.3 | 428.4 | 429.9 | 430.7 |
-| DBCORP | 137.4 | 137.4 | 138.0 | 137.8 | 136.2 | 137.5 | 137.2 |
-| CONCOR | 400.0 | 400.9 | 404.5 | 404.6 | 406.1 | 407.2 | 407.8 |
-| BSOFT | 265.2 | 265.2 | 266.7 | 266.6 | 267.3 | 267.3 | 267.4 |
-| GODFRYPHLP | 1,622 | 1,612 | 1,609 | 1,600 | 1,601 | 1,588 | 1,586 |
-| BANARISUG | 3,091 | 3,092 | 3,117 | 3,121 | 3,125 | 3,132 | 3,120 |
+| HAVELLS | 1,018 | 1,033 | 1,009 | 1,007 | 1,008 | 1,031 | 1,031 |
+| SUPREMEIND | 2,892 | 2,904 | 2,849 | 2,846 | 2,844 | 2,887 | 2,892 |
+| HINDCOPPER | 377.5 | 381.9 | 370.5 | 363.4 | 358.0 | 363.4 | 361.4 |
+| ZFCVINDIA | 1,951 | 1,960 | 1,919 | 1,915 | 1,916 | 1,951 | 1,955 |
+| METROBRAND | 807.5 | 810.0 | 789.6 | 778.3 | 773.6 | 783.4 | 780.1 |
+| PGHH | 6,620 | 6,638 | 6,497 | 6,421 | 6,399 | 6,476 | 6,471 |
+| BASF | 2,894 | 2,906 | 2,837 | 2,804 | 2,791 | 2,833 | 2,828 |
+| JSWDULUX | 251.8 | 253.3 | 248.4 | 247.0 | 247.5 | 252.3 | 252.2 |
+| INDIAMART | 1,446 | 1,443 | 1,404 | 1,393 | 1,394 | 1,416 | 1,417 |
+| ESABINDIA | 4,976 | 4,996 | 4,908 | 4,865 | 4,860 | 4,949 | 4,967 |
+| BATAINDIA | 583.0 | 581.1 | 565.2 | 557.3 | 555.6 | 563.3 | 562.4 |
+| SKFINDIA | 1,370 | 1,378 | 1,357 | 1,346 | 1,347 | 1,370 | 1,371 |
+| INTELLECT | 480.5 | 490.8 | 477.5 | 467.6 | 461.9 | 471.4 | 468.8 |
+| SHARDACROP | 625.2 | 618.7 | 585.0 | 576.7 | 578.6 | 598.3 | 597.6 |
+| NEWGEN | 367.4 | 366.1 | 352.5 | 345.2 | 343.1 | 350.1 | 349.5 |
+| VSTIND | 186.7 | 187.8 | 184.7 | 182.5 | 182.1 | 184.6 | 184.1 |
+| ROUTE | 412.4 | 413.6 | 403.1 | 398.2 | 396.4 | 403.4 | 402.7 |
+| HEIDELBERG | 113.5 | 113.6 | 110.8 | 109.4 | 109.6 | 111.4 | 111.2 |
+| MEDIASSIST | 244.4 | 245.8 | 238.5 | 234.9 | 234.2 | 238.9 | 237.7 |
+| SCILAL | 34.43 | 34.74 | 34.07 | 33.50 | 33.31 | 33.97 | 33.93 |
+| JAICORPLTD | 78.98 | 79.17 | 76.64 | 75.69 | 75.43 | 76.98 | 76.77 |
+| DHANUKA | 836.2 | 847.8 | 827.0 | 812.8 | 805.8 | 818.8 | 815.2 |
+| ZEEL | 59.38 | 59.73 | 57.22 | 56.07 | 55.57 | 56.36 | 56.05 |
+| IRCTC | 425.4 | 425.5 | 415.9 | 412.0 | 411.0 | 417.8 | 418.2 |
+| DBCORP | 137.4 | 137.4 | 132.6 | 129.6 | 128.4 | 130.8 | 130.4 |
+| CONCOR | 400.0 | 403.2 | 397.0 | 394.8 | 394.6 | 400.9 | 400.4 |
+| BSOFT | 265.2 | 267.5 | 261.0 | 258.4 | 256.3 | 262.0 | 262.7 |
+| GODFRYPHLP | 1,622 | 1,631 | 1,573 | 1,555 | 1,548 | 1,588 | 1,591 |
+| BANARISUG | 3,091 | 3,106 | 3,042 | 3,018 | 3,028 | 3,081 | 3,087 |
 
 ### 80% range (₹)
 
 | Company | 24 Jan 2027 | 24 Feb 2027 | 24 Mar 2027 | 24 Apr 2027 | 24 May 2027 | 24 Jun 2027 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| HAVELLS | 857.1 to 1,210 | 808.3 to 1,265 | 764.8 to 1,338 | 738.3 to 1,395 | 720.7 to 1,464 | 696.5 to 1,515 |
-| SUPREMEIND | 2,531 to 3,321 | 2,421 to 3,443 | 2,317 to 3,598 | 2,245 to 3,704 | 2,202 to 3,844 | 2,147 to 3,956 |
-| HINDCOPPER | 305.8 to 467.2 | 284.3 to 492.7 | 262.9 to 522.7 | 247.2 to 540.4 | 235.9 to 563.3 | 224.9 to 584.2 |
-| ZFCVINDIA | 1,663 to 2,291 | 1,574 to 2,386 | 1,497 to 2,517 | 1,443 to 2,607 | 1,413 to 2,730 | 1,368 to 2,816 |
-| METROBRAND | 710.6 to 917.2 | 679.6 to 946.3 | 654.8 to 990.2 | 635.9 to 1,018 | 625.2 to 1,056 | 611.6 to 1,087 |
-| PGHH | 5,993 to 7,280 | 5,776 to 7,433 | 5,590 to 7,661 | 5,414 to 7,751 | 5,332 to 7,948 | 5,197 to 8,053 |
-| BASF | 2,521 to 3,315 | 2,411 to 3,440 | 2,312 to 3,605 | 2,247 to 3,726 | 2,203 to 3,868 | 2,150 to 3,985 |
-| JSWDULUX | 219.2 to 289.2 | 209.5 to 300.2 | 200.8 to 314.7 | 194.6 to 324.6 | 190.6 to 336.7 | 185.0 to 345.3 |
-| INDIAMART | 1,295 to 1,614 | 1,247 to 1,658 | 1,205 to 1,721 | 1,174 to 1,761 | 1,159 to 1,819 | 1,137 to 1,865 |
-| ESABINDIA | 4,447 to 5,585 | 4,296 to 5,774 | 4,151 to 6,006 | 4,054 to 6,173 | 3,993 to 6,374 | 3,921 to 6,551 |
-| BATAINDIA | 524.3 to 647.8 | 505.6 to 665.3 | 489.6 to 689.8 | 477.4 to 705.2 | 471.8 to 728.3 | 463.5 to 746.4 |
-| SKFINDIA | 1,243 to 1,514 | 1,205 to 1,556 | 1,171 to 1,612 | 1,147 to 1,649 | 1,134 to 1,700 | 1,116 to 1,740 |
-| INTELLECT | 374.3 to 604.5 | 338.0 to 629.3 | 311.0 to 676.1 | 290.7 to 703.8 | 277.2 to 741.6 | 261.4 to 769.1 |
-| SHARDACROP | 499.4 to 772.6 | 460.8 to 811.7 | 426.9 to 866.1 | 400.4 to 895.7 | 383.0 to 938.3 | 361.1 to 964.9 |
-| NEWGEN | 298.6 to 445.1 | 277.0 to 465.0 | 257.5 to 491.9 | 241.6 to 504.9 | 233.1 to 529.2 | 219.1 to 538.5 |
-| VSTIND | 167.2 to 208.9 | 161.5 to 215.6 | 156.2 to 224.0 | 152.9 to 230.7 | 151.0 to 238.6 | 148.1 to 244.6 |
-| ROUTE | 346.6 to 487.3 | 325.8 to 506.7 | 307.8 to 534.5 | 294.8 to 552.6 | 288.4 to 580.2 | 278.4 to 599.4 |
-| HEIDELBERG | 103.0 to 125.2 | 99.62 to 128.4 | 96.81 to 132.9 | 94.41 to 135.4 | 93.54 to 139.8 | 92.10 to 143.1 |
-| MEDIASSIST | 209.4 to 284.3 | 198.0 to 294.4 | 188.1 to 308.7 | 179.9 to 316.2 | 177.3 to 332.1 | 171.7 to 341.8 |
-| SCILAL | 30.15 to 39.22 | 28.95 to 40.72 | 27.82 to 42.61 | 26.88 to 43.66 | 26.47 to 45.41 | 25.84 to 46.71 |
-| JAICORPLTD | 67.61 to 92.11 | 64.02 to 95.61 | 60.88 to 100.5 | 58.73 to 103.9 | 57.58 to 108.6 | 55.94 to 112.2 |
-| DHANUKA | 692.4 to 1,005 | 650.2 to 1,055 | 613.7 to 1,123 | 589.6 to 1,173 | 574.3 to 1,235 | 553.0 to 1,280 |
-| ZEEL | 46.89 to 74.32 | 43.18 to 78.49 | 39.72 to 83.78 | 36.84 to 86.16 | 35.52 to 91.44 | 33.69 to 95.05 |
-| IRCTC | 380.0 to 475.4 | 365.6 to 488.8 | 353.4 to 508.0 | 343.7 to 519.5 | 339.3 to 537.3 | 332.5 to 550.5 |
-| DBCORP | 118.5 to 159.1 | 112.4 to 164.7 | 107.0 to 172.5 | 101.9 to 175.6 | 100.7 to 184.5 | 97.56 to 189.5 |
-| CONCOR | 349.6 to 458.8 | 334.6 to 476.2 | 320.4 to 497.8 | 310.8 to 513.3 | 305.5 to 533.9 | 297.8 to 549.4 |
-| BSOFT | 219.0 to 320.3 | 204.6 to 335.1 | 192.3 to 356.2 | 183.8 to 370.8 | 178.8 to 390.4 | 172.3 to 405.8 |
-| GODFRYPHLP | 1,311 to 1,976 | 1,209 to 2,058 | 1,126 to 2,187 | 1,069 to 2,278 | 1,030 to 2,389 | 987.3 to 2,485 |
-| BANARISUG | 2,835 to 3,369 | 2,764 to 3,458 | 2,691 to 3,561 | 2,636 to 3,627 | 2,609 to 3,721 | 2,555 to 3,771 |
+| HAVELLS | 890.0 to 1,198 | 818.2 to 1,218 | 797.8 to 1,274 | 767.3 to 1,316 | 763.6 to 1,394 | 742.7 to 1,421 |
+| SUPREMEIND | 2,531 to 3,333 | 2,346 to 3,390 | 2,284 to 3,555 | 2,199 to 3,656 | 2,172 to 3,842 | 2,123 to 3,914 |
+| HINDCOPPER | 310.7 to 469.2 | 274.4 to 484.6 | 258.7 to 512.4 | 239.8 to 529.3 | 233.4 to 566.7 | 223.1 to 579.2 |
+| ZFCVINDIA | 1,677 to 2,290 | 1,535 to 2,343 | 1,492 to 2,465 | 1,432 to 2,546 | 1,414 to 2,693 | 1,380 to 2,750 |
+| METROBRAND | 705.4 to 929.9 | 646.6 to 943.9 | 618.3 to 982.2 | 588.5 to 1,010 | 580.0 to 1,060 | 559.9 to 1,079 |
+| PGHH | 5,818 to 7,573 | 5,359 to 7,717 | 5,118 to 8,076 | 4,893 to 8,316 | 4,813 to 8,724 | 4,683 to 8,880 |
+| BASF | 2,490 to 3,390 | 2,271 to 3,461 | 2,173 to 3,629 | 2,073 to 3,730 | 2,042 to 3,935 | 1,975 to 4,018 |
+| JSWDULUX | 217.6 to 294.9 | 199.3 to 302.3 | 192.2 to 318.4 | 184.8 to 328.9 | 183.7 to 347.0 | 178.2 to 354.3 |
+| INDIAMART | 1,247 to 1,670 | 1,133 to 1,701 | 1,093 to 1,780 | 1,050 to 1,837 | 1,037 to 1,936 | 1,009 to 1,977 |
+| ESABINDIA | 4,346 to 5,743 | 3,993 to 5,903 | 3,832 to 6,192 | 3,690 to 6,360 | 3,659 to 6,702 | 3,565 to 6,871 |
+| BATAINDIA | 510.9 to 660.9 | 466.6 to 671.0 | 446.6 to 697.0 | 426.3 to 719.4 | 419.9 to 756.4 | 406.8 to 772.0 |
+| SKFINDIA | 1,217 to 1,560 | 1,130 to 1,598 | 1,086 to 1,672 | 1,046 to 1,724 | 1,040 to 1,806 | 1,012 to 1,846 |
+| INTELLECT | 377.6 to 637.8 | 329.6 to 665.0 | 305.8 to 718.2 | 280.1 to 752.4 | 271.4 to 820.4 | 258.2 to 840.3 |
+| SHARDACROP | 494.3 to 774.2 | 422.6 to 782.3 | 404.2 to 825.8 | 386.5 to 857.8 | 386.2 to 928.7 | 369.7 to 956.0 |
+| NEWGEN | 276.1 to 485.3 | 233.5 to 509.4 | 217.5 to 550.4 | 199.8 to 581.5 | 193.4 to 635.4 | 184.0 to 654.7 |
+| VSTIND | 166.1 to 212.4 | 154.6 to 216.5 | 147.7 to 226.1 | 141.3 to 233.3 | 140.0 to 243.8 | 135.6 to 248.5 |
+| ROUTE | 349.0 to 490.0 | 316.8 to 500.0 | 301.6 to 527.1 | 285.6 to 545.8 | 281.7 to 578.6 | 271.5 to 592.2 |
+| HEIDELBERG | 100.3 to 128.7 | 91.95 to 130.9 | 87.95 to 136.4 | 84.73 to 140.8 | 84.14 to 147.6 | 81.45 to 150.7 |
+| MEDIASSIST | 205.0 to 294.7 | 183.1 to 302.0 | 173.1 to 319.7 | 164.0 to 331.4 | 161.8 to 353.3 | 155.1 to 361.1 |
+| SCILAL | 30.06 to 40.14 | 27.59 to 41.16 | 26.09 to 43.14 | 24.78 to 44.45 | 24.60 to 46.96 | 23.70 to 48.21 |
+| JAICORPLTD | 66.79 to 93.81 | 60.01 to 95.38 | 57.40 to 100.1 | 54.40 to 103.8 | 53.76 to 110.4 | 51.80 to 112.8 |
+| DHANUKA | 717.9 to 1,001 | 654.1 to 1,020 | 619.0 to 1,070 | 583.0 to 1,105 | 573.1 to 1,171 | 552.4 to 1,193 |
+| ZEEL | 45.73 to 78.00 | 38.76 to 81.05 | 35.96 to 87.81 | 33.12 to 92.07 | 31.75 to 100.3 | 30.12 to 102.9 |
+| IRCTC | 371.6 to 487.1 | 341.4 to 496.1 | 328.7 to 517.7 | 314.8 to 533.1 | 311.4 to 561.3 | 303.2 to 572.7 |
+| DBCORP | 115.4 to 163.5 | 102.9 to 166.3 | 96.91 to 173.7 | 90.84 to 179.9 | 89.46 to 191.5 | 86.02 to 196.0 |
+| CONCOR | 353.5 to 459.8 | 328.9 to 469.6 | 318.9 to 489.9 | 306.4 to 504.9 | 304.1 to 529.2 | 295.4 to 539.3 |
+| BSOFT | 221.4 to 323.1 | 199.2 to 332.2 | 190.6 to 351.3 | 179.0 to 363.9 | 176.6 to 389.4 | 171.0 to 399.9 |
+| GODFRYPHLP | 1,275 to 2,085 | 1,104 to 2,159 | 1,048 to 2,317 | 987.4 to 2,401 | 968.0 to 2,611 | 934.0 to 2,681 |
+| BANARISUG | 2,731 to 3,531 | 2,505 to 3,620 | 2,407 to 3,794 | 2,339 to 3,895 | 2,329 to 4,080 | 2,268 to 4,174 |
 
 Not forecast:
 
@@ -119,35 +119,35 @@ Not forecast:
 
 ## How accurate is this?
 
-The model was chosen on 2018 to mid-2022 and then tested on months from 2023, refitted each January on what was known by then (74,943 one-month forecasts).
+The neural network was tested on months from 2023, refitted each January on what was known by then (74,943 one-month forecasts). The ranges were set on earlier years only.
 
 **Stocks within 5% of their 52-week low, like the ones above**
 
 | Months ahead | Typical error | Error if you assume no change | Direction right | Share that rose | Rank correlation | Inside 80% range |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 8.3% | 8.3% | 49% | 50% | 0.06 | 78% |
-| 2 | 11.6% | 11.6% | 49% | 54% | 0.09 | 77% |
-| 3 | 15.5% | 14.6% | 43% | 58% | 0.08 | 77% |
-| 4 | 18.2% | 16.5% | 41% | 60% | 0.07 | 77% |
-| 5 | 19.0% | 16.8% | 40% | 60% | 0.08 | 80% |
-| 6 | 19.6% | 17.7% | 42% | 59% | 0.08 | 81% |
+| 1 | 8.2% | 8.3% | 55% | 50% | 0.11 | 78% |
+| 2 | 11.2% | 11.6% | 58% | 54% | 0.11 | 76% |
+| 3 | 14.3% | 14.6% | 56% | 58% | 0.10 | 77% |
+| 4 | 17.3% | 16.5% | 50% | 60% | 0.08 | 78% |
+| 5 | 18.6% | 16.8% | 47% | 60% | 0.08 | 80% |
+| 6 | 19.2% | 17.7% | 47% | 59% | 0.09 | 81% |
 
 **All NSE stocks with regular trading**
 
 | Months ahead | Typical error | Error if you assume no change | Direction right | Share that rose | Rank correlation | Inside 80% range |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 7.2% | 7.2% | 51% | 49% | 0.07 | 80% |
-| 2 | 10.6% | 10.5% | 51% | 51% | 0.08 | 81% |
-| 3 | 13.4% | 13.2% | 50% | 52% | 0.08 | 81% |
-| 4 | 15.9% | 15.6% | 50% | 53% | 0.09 | 82% |
-| 5 | 17.7% | 17.2% | 51% | 54% | 0.09 | 83% |
-| 6 | 19.4% | 18.9% | 52% | 54% | 0.09 | 83% |
+| 1 | 7.2% | 7.2% | 53% | 49% | 0.09 | 80% |
+| 2 | 10.4% | 10.5% | 56% | 51% | 0.09 | 81% |
+| 3 | 13.0% | 13.2% | 56% | 52% | 0.10 | 81% |
+| 4 | 15.5% | 15.6% | 55% | 53% | 0.10 | 82% |
+| 5 | 17.3% | 17.2% | 55% | 54% | 0.11 | 83% |
+| 6 | 18.8% | 18.9% | 55% | 54% | 0.12 | 83% |
 
 Rank correlation is how well the model orders stocks from worst to best: 0 is chance, 1 is perfect.
 
 ## Method and limits
 
-- The model sees past prices and traded value only: returns over 1 to 12 months, volatility, distance from the 52-week high and low, and beta. It knows nothing of results, news or valuation.
+- The model sees past prices and traded value only: the last 64 weekly and month-end prices, returns over 1 to 12 months, volatility, distance from the 52-week high and low, and beta. It knows nothing of results, news or valuation.
 - It learns from every NSE company trading over ₹0.1 crore a day since 2015, including those since delisted, which are held at their last price.
 - Prices are adjusted for splits and bonuses. The week of a demerger, rights issue or capital reduction is given the market's return. Dividends are excluded.
 - Forecast errors are shared: in a market fall, most of these stocks would miss their range together.
