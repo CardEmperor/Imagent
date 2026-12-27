@@ -2,6 +2,8 @@ const $ = (id) => document.getElementById(id);
 const rupees = (x) => "₹" + x.toLocaleString("en-IN", x >= 1000 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percent = (x) => (x * 100).toFixed(0) + "%";
 const signed = (x) => (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(0) + "%";
+const isStatic = "static" in document.body.dataset; // the public site: finished reports, no server
+let companies = null; // the public site's list
 let current = 0; // a newer request makes older ones stop updating the page
 
 function element(tag, text, className) {
@@ -46,7 +48,8 @@ function render(job) {
   $("headline").textContent = r.headline;
   $("downloads").replaceChildren(...[["xlsx", "Excel"], ["pdf", "PDF"], ["docx", "Word"]].map(([kind, label]) => {
     const link = element("a", `Download ${label}`);
-    link.href = `/reports/${job.id}.${kind}`;
+    link.href = isStatic ? `reports/${job.file}.${kind}` : `/reports/${job.id}.${kind}`;
+    if (isStatic) link.download = `${job.file}_${r.price_date}.${kind}`;
     return link;
   }));
   $("cautions").hidden = !r.cautions.length;
@@ -63,25 +66,42 @@ function render(job) {
     [f.date], [rupees(f.price), "n"], [`${rupees(f.low)} to ${rupees(f.high)}`, "n"], [percent(f.chance_of_rise), "n"],
   ]));
   $("note").textContent = r.forecast_note;
-  $("chart").hidden = !r.chart;
-  if (r.chart) {
-    $("chart").src = "data:image/png;base64," + r.chart;
+  const chart = isStatic ? r.has_chart && `reports/${job.file}.png?${r.price_date}` : r.chart;
+  $("chart").hidden = !chart;
+  if (chart) {
+    $("chart").src = chart;
     $("chart").alt = `Share price over the past year, closing at ${rupees(r.price)}` + (r.forecast.length ? ", with the six-month forecast range. The table below has the figures." : ".");
   }
   $("report").hidden = false;
   $("name").focus();
 }
 
+async function finished(typed) {
+  companies ??= await request("symbols.json");
+  const wanted = typed.trim().toUpperCase();
+  const company = companies.find((c) => c.symbol === wanted) || companies.find((c) => c.name.toUpperCase() === wanted);
+  if (!company) throw new Error(`There is no report for ${wanted}. Check the NSE symbol; smaller companies are not covered.`);
+  return { symbol: company.symbol, file: company.file, report: await request(`reports/${company.file}.json`) };
+}
+
 $("form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const mine = ++current;
-  const number = (id) => ($(id).value === "" ? null : Number($(id).value));
+  const number = (id) => (!$(id) || $(id).value === "" ? null : Number($(id).value));
   const type = document.querySelector("input[name=type]:checked");
   $("report").hidden = true;
   show("error", "");
   show("status", "Starting…");
   $("go").disabled = true;
   try {
+    if (isStatic) {
+      const job = await finished($("symbol").value);
+      if (mine === current) {
+        history.replaceState(null, "", "#" + encodeURIComponent(job.symbol)); // a link that opens this report
+        render(job);
+      }
+      return;
+    }
     let job = await request("/api/reports", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -109,7 +129,7 @@ let timer;
 $("symbol").addEventListener("input", () => {
   clearTimeout(timer);
   timer = setTimeout(async () => {
-    const found = await request("/api/symbols?q=" + encodeURIComponent($("symbol").value)).catch(() => []);
+    const found = isStatic ? matching($("symbol").value) : await request("/api/symbols?q=" + encodeURIComponent($("symbol").value)).catch(() => []);
     $("symbols").replaceChildren(...found.map((s) => {
       const option = element("option", s.name);
       option.value = s.symbol;
@@ -117,3 +137,24 @@ $("symbol").addEventListener("input", () => {
     }));
   }, 200);
 });
+
+function matching(typed) {
+  const q = typed.trim().toUpperCase();
+  if (!q || !companies) return [];
+  const starts = companies.filter((c) => c.symbol.startsWith(q));
+  return starts.concat(companies.filter((c) => !c.symbol.startsWith(q) && (c.symbol.includes(q) || c.name.toUpperCase().includes(q)))).slice(0, 10);
+}
+
+function openLinked() {
+  const symbol = decodeURIComponent(location.hash.slice(1));
+  if (symbol) {
+    $("symbol").value = symbol;
+    $("form").requestSubmit();
+  }
+}
+
+if (isStatic) {
+  request("symbols.json").then((list) => { companies = list; }).catch(() => {});
+  window.addEventListener("hashchange", openLinked);
+  openLinked();
+}

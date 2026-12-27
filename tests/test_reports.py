@@ -1,4 +1,5 @@
 import io
+import json
 import time
 import zipfile
 from datetime import date
@@ -9,7 +10,8 @@ import pytest
 
 from valuation_agent import documents, quick, workbook
 from valuation_agent.history import Panel, sample_days
-from valuation_agent.nse import CorporateAction
+from valuation_agent.nse import CorporateAction, NSEError
+from valuation_agent.publish import PublishError, build
 from valuation_agent.service import Service
 from valuation_agent.web import create_app
 
@@ -265,3 +267,30 @@ def test_web_needs_json_and_searches_symbols(client):
     assert client.get("/api/symbols?q=infos").get_json() == [{"symbol": "INFY", "name": "Infosys Limited"}]
     assert client.get("/api/reports/none").status_code == 404
     assert "default-src 'self'" in client.get("/").headers["Content-Security-Policy"]
+
+
+def test_public_site(tmp_path, monkeypatch):
+    market = FakeMarket(GOOD)
+    market.symbols = lambda: [("TEST", "Test & Sons Ltd"), ("A&B", "A And B")]
+    monkeypatch.setattr("valuation_agent.publish.ReportStore", lambda path: market.nse)
+    out = tmp_path / "site"
+    assert build(tmp_path, out, symbols=["TEST", "A&B"], market=market) == 2
+    listed = json.loads((out / "symbols.json").read_text())
+    assert [c["file"] for c in listed] == ["A_and_B", "TEST"]
+    for c in listed:
+        for kind in ("json", "pdf", "xlsx", "docx"):
+            assert (out / "reports" / f"{c['file']}.{kind}").stat().st_size > 100
+    page = (out / "index.html").read_text()
+    assert "data-static" in page and 'src="app.js"' in page and "127.0.0.1" not in page and "/static/" not in page
+    assert build(tmp_path, out, count=5, market=market) == 1  # rebuilt; only TEST has traded
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home" / "photo.jpg").touch()
+    with pytest.raises(PublishError, match="empty folder"):
+        build(tmp_path, tmp_path / "home", symbols=["TEST"], market=market)
+
+
+def test_public_site_is_not_finished_when_most_reports_fail(tmp_path, monkeypatch):
+    market = FakeMarket(GOOD)
+    monkeypatch.setattr(market.nse, "quote", lambda symbol: (_ for _ in ()).throw(NSEError("blocked")))
+    with pytest.raises(PublishError, match="only 0 of 1"):
+        build(tmp_path, tmp_path / "site", symbols=["TEST"], market=market)

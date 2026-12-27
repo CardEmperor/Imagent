@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NSE company valuation reports</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ 'style.css' if static else url_for('static', filename='style.css') }}">
 <link rel="icon" href="data:,">
 </head>
-<body>
+<body{% if static %} data-static{% endif %}>
 <main>
   <h1>NSE company valuation reports</h1>
   <p class="lead">Enter a stock symbol to get a valuation and a six-month price forecast as an Excel, PDF or Word file.</p>
+  {% if static %}<p class="hint">Covers the {{ "{:,}".format(count) }} most-traded companies, with prices to {{ priced }}. Updated after each trading day.</p>{% endif %}
 
   <form id="form" autocomplete="off">
     <div class="row">
@@ -19,7 +20,7 @@
         <input id="symbol" name="symbol" list="symbols" required maxlength="20" placeholder="INFY" spellcheck="false" autocapitalize="characters">
         <datalist id="symbols"></datalist>
       </div>
-      <button type="submit" id="go">Generate report</button>
+      <button type="submit" id="go">{{ "Show report" if static else "Generate report" }}</button>
     </div>
     {% if detailed %}
     <fieldset>
@@ -28,6 +29,7 @@
       <label class="choice"><input type="radio" name="type" value="detailed"> Detailed: a language model reads the annual report, minutes to an hour</label>
     </fieldset>
     {% endif %}
+    {% if not static %}
     <details id="assumptions">
       <summary>Change the main assumptions</summary>
       <p class="hint">Leave blank to use recent results. These apply to quick reports.</p>
@@ -42,6 +44,7 @@
         </div>
       </div>
     </details>
+    {% endif %}
   </form>
 
   <p id="status" role="status" aria-live="polite" hidden></p>
@@ -74,8 +77,8 @@
     </section>
   </article>
 
-  <footer>For education and research only. Not investment advice. Consult a SEBI-registered adviser before investing.</footer>
+  <footer>For education and research only. Not investment advice. Consult a SEBI-registered adviser before investing.{% if static %} Built {{ built }}. <a href="https://github.com/CardEmperor/Imagent">How it works</a>.{% endif %}</footer>
 </main>
-<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ 'app.js' if static else url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

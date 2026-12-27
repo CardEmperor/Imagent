@@ -45,10 +45,14 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--port", type=int, default=8000)
     w.add_argument("--detailed", action="store_true", help="also offer reports by a language model")
     add_model_options(w)
+    b = commands.add_parser("publish", help="build a public website of finished reports, as plain files")
+    b.add_argument("symbols", nargs="*", help="only these; default: the most-traded companies")
+    b.add_argument("--count", type=int, default=1000, help="how many companies (default: %(default)s)")
+    b.add_argument("--out", type=Path, default=Path("site"))
     n = commands.add_parser("train", help="retrain the forecasting model (needs PyTorch; takes about an hour on a CPU)")
     n.add_argument("--since", type=int, default=2015, help="first year of prices to learn from (default: %(default)s)")
     args = p.parse_args(argv)
-    simple = {"report": report, "serve": serve, "train": retrain}
+    simple = {"report": report, "serve": serve, "publish": publish, "train": retrain}
     if args.command in simple:
         try:
             return simple[args.command](args)
@@ -145,6 +149,17 @@ def serve(args) -> int:
         log("anyone who can reach this address can use the app: it has no login")
     log(f"open http://{args.host}:{args.port}")
     waitress.serve(create_app(service), host=args.host, port=args.port, threads=8, ident=None)
+    return 0
+
+
+def publish(args) -> int:
+    from .publish import PublishError, build
+
+    try:
+        made = build(args.cache, args.out, args.count, [s.upper() for s in args.symbols], log=log)
+    except PublishError as e:
+        return fail(str(e))
+    print(f"{made} reports in {args.out}")
     return 0
 
 

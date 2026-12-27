@@ -7,10 +7,12 @@ import base64
 from flask import Flask, Response, abort, jsonify, render_template, request
 
 from .. import charts, documents
+from ..quick import Valuation
 from ..service import FORMATS, Busy, Job, Service
 
 
-def create_app(service: Service) -> Flask:
+def create_app(service: Service | None) -> Flask:
+    """`service` is None only when the page is rendered for the static site."""
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 4096
 
@@ -24,7 +26,7 @@ def create_app(service: Service) -> Flask:
 
     @app.get("/")
     def index():
-        return render_template("index.html", detailed=service.model is not None)
+        return render_template("index.html", static=False, detailed=service.model is not None)
 
     @app.get("/api/symbols")
     def symbols():
@@ -84,15 +86,20 @@ def describe(job: Job) -> dict:
     out = {"id": job.id, "symbol": job.symbol, "status": job.status, "step": job.step, "error": job.error}
     if job.status == "done":
         v = job.valuation
-        out["report"] = {
-            "name": v.name, "price": v.price, "price_date": v.price_date, "value": v.value, "method": v.method,
-            "headline": documents.headline(v), "summary": v.summary, "cautions": v.cautions, "not_valued": v.not_valued,
-            "model_text": v.model_text, "forecast_note": v.forecast_note,
-            "cases": [{"name": n, "value": v.cases[n].value, "rationale": v.cases[n].rationale}
-                      for n in documents.CASES if n in v.cases],
-            "forecast": [{"date": f"{d:%d %b %Y}", "price": f["price"], "low": f["low"], "high": f["high"],
-                          "chance_of_rise": f["chance_of_rise"]} for d, f in documents.forecast_dates(v)],
-            "chart": base64.b64encode(charts.price_and_forecast(v.prices, documents.forecast_dates(v))).decode()
-            if v.prices else None,
-        }
+        chart = charts.price_and_forecast(v.prices, documents.forecast_dates(v)) if v.prices else b""
+        out["report"] = {**summary_of(v), "chart": "data:image/png;base64," + base64.b64encode(chart).decode() if chart else None}
     return out
+
+
+def summary_of(v: Valuation) -> dict:
+    """What the page shows of a report, apart from the chart."""
+    return {
+        "name": v.name, "price": v.price, "price_date": v.price_date, "value": v.value, "method": v.method,
+        "headline": documents.headline(v), "summary": v.summary, "cautions": v.cautions, "not_valued": v.not_valued,
+        "model_text": v.model_text, "forecast_note": v.forecast_note,
+        "cases": [{"name": n, "value": v.cases[n].value, "rationale": v.cases[n].rationale}
+                  for n in documents.CASES if n in v.cases],
+        "forecast": [{"date": f"{d:%d %b %Y}", "price": f["price"], "low": f["low"], "high": f["high"],
+                      "chance_of_rise": f["chance_of_rise"]} for d, f in documents.forecast_dates(v)],
+        "has_chart": bool(v.prices),
+    }

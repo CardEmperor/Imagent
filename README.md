@@ -1,14 +1,17 @@
 # Imagent: valuation reports and price forecasts for NSE companies
 
-Enter a stock symbol, get a valuation and a six-month price forecast as an Excel, PDF or Word file. Everything runs on your
-own computer, with no paid API.
+**Public site: https://cardemperor.github.io/Imagent/**. Look up any of the 1,000 most-traded companies; nothing to install. To link to
+one company, add its symbol: `https://cardemperor.github.io/Imagent/#INFY`.
+
+Enter a stock symbol, get a valuation and a six-month price forecast as an Excel, PDF or Word file. You can also
+run everything on your own computer, with no paid API.
 
 ```bash
 pip install -e .
 valuation-agent serve
 ```
 
-Then open http://127.0.0.1:8000. The first report of a day takes a minute or two, while NSE's prices load; later ones take seconds.
+Then open http://127.0.0.1:8000 on the same computer. The first report of a day takes a minute or two, while NSE's prices load; later ones take seconds.
 
 | Command | What it does |
 | --- | --- |
@@ -101,6 +104,12 @@ first draft, and use the largest model your hardware runs well. That test took a
 
 To offer this in the web app as a "detailed" report, start it with `valuation-agent serve --detailed`; it takes the same
 `--base-url`, `--model` and `--context`.
+
+## The public site
+
+GitHub builds the site after each trading day and serves it free, with the workflow in `.github/workflows/site.yml`. The reports are
+finished files, so visitors cannot change the assumptions on the page; the Excel file lets them do that. To turn it on in a copy of this
+repository, set **Settings > Pages > Source** to **GitHub Actions**. `valuation-agent publish` builds the same site in a folder.
 
 ## Running the web app for other people
 
