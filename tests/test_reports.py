@@ -1,8 +1,10 @@
 import io
 import json
 import time
+import tomllib
 import zipfile
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import openpyxl
@@ -332,3 +334,11 @@ def test_public_site_is_not_finished_when_most_reports_fail(tmp_path, monkeypatc
     monkeypatch.setattr(market.nse, "quote", lambda symbol: (_ for _ in ()).throw(NSEError("blocked")))
     with pytest.raises(PublishError, match="only 0 of 1"):
         build(tmp_path, tmp_path / "site", symbols=["TEST"], market=market)
+
+
+def test_every_file_the_app_serves_is_in_the_package():
+    root = Path(__file__).parent.parent
+    data = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["setuptools"]["package-data"]
+    packed = {f for package, globs in data.items() for g in globs for f in (root / package.replace(".", "/")).glob(g)}
+    needed = [f for d in ("web/static", "web/templates", "trained") for f in (root / "valuation_agent" / d).rglob("*") if f.is_file()]
+    assert needed and not [f.name for f in needed if f not in packed]
