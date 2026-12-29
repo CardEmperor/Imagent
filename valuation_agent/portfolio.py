@@ -11,7 +11,7 @@ from datetime import date
 
 import numpy as np
 
-from . import charts, factors, performance, rendering
+from . import charts, factors, lab, performance, rendering
 from .rendering import DISCLAIMER, Report, Section, Table, pct, rupees, signed
 
 MAX_HOLDINGS = 100
@@ -280,7 +280,13 @@ def sections(p: Portfolio) -> list[Section]:
         "The rule-based value applies fixed rules to recent results. It is shown only where those rules fit the company. The range comes "
         "from a neural network that sees past prices only; about four in five prices have ended inside such ranges."]))
     out.append(factor_section(p))
+    out.append(rules_section(p))
     return out
+
+
+def rules_section(p: Portfolio) -> Section:
+    return lab.portfolio_section([(h.symbol, h.weight, h.price, h.performance) for h in p.holdings], p.performance,
+                                 None if p.equal else p.value, float(p.nifty[-1]), lab.Tested.load())
 
 
 def factor_section(p: Portfolio) -> Section:
@@ -367,6 +373,7 @@ def xlsx(p: Portfolio) -> bytes:
 
     from .workbook import write_section
     write_section(book.add_worksheet("Factors"), f, factor_section(p))
+    write_section(book.add_worksheet("Trend and borrowing"), f, rules_section(p))
 
     s = book.add_worksheet("Sectors")
     s.set_column(0, 0, 36)

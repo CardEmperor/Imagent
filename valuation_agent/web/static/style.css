@@ -36,8 +36,8 @@ legend { font-size: .9rem; padding: 0; }
 .choice { margin: 6px 0; font-size: 1rem; }
 details { margin-top: 16px; }
 summary { cursor: pointer; }
-#status, #error { margin: 20px 0 0; }
-#error { color: var(--bad); }
+#status, #error, #lab-status, #lab-error { margin: 20px 0 0; }
+#error, #lab-error { color: var(--bad); }
 h2.step { font-size: 1.05rem; }
 .headline { font-weight: 600; margin: 0 0 16px; }
 .downloads { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -51,7 +51,7 @@ footer a { color: var(--accent); }
 table { border-collapse: collapse; width: 100%; font-size: .93rem; }
 th, td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; padding-right: 20px; }
-#chart, #performance-chart, #portfolio-body img { width: 100%; height: auto; background: #fff; border-radius: 6px; margin-bottom: 8px; }
+#chart, #performance-chart, #portfolio-body img, #lab-body img { width: 100%; height: auto; background: #fff; border-radius: 6px; margin-bottom: 8px; }
 footer { margin-top: 28px; }
 .tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
 .tabs button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--muted); padding: 10px 14px; }
@@ -65,8 +65,8 @@ textarea { resize: vertical; display: block; margin-bottom: 8px; }
 #rows input { min-width: 110px; padding: 7px 9px; }
 #rows tr.check input { border-color: var(--warn-line); background: var(--warn); }
 #rows button { padding: 5px 10px; font-weight: 400; }
-#portfolio-body ul, #factors ul { padding-left: 20px; }
-#portfolio-body li, #factors li { margin-bottom: 6px; }
+#portfolio-body ul, #factors ul, #lab-body ul { padding-left: 20px; }
+#portfolio-body li, #factors li, #lab-body li { margin-bottom: 6px; }
 #reading { margin: 14px 0 0; }
 @media (max-width: 640px) {
   /* Each holding becomes a card: symbol and Remove, then quantity and price, then the company. */

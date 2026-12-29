@@ -81,6 +81,20 @@ when to sell, warns when a cheap share is still falling, and shows how NSE's fac
 The momentum and low-volatility scores were tested monthly on NSE prices from 2016 to 2026, after 0.4% costs each way
 (`valuation-agent train` repeats it). Factor strategies work across a basket of shares, can lag for years, and say little about one share.
 
+## Strategy lab
+
+The **Strategy lab** tab tests three strategies on NSE prices since 2016, after costs, and says whether each beat holding the Nifty 50 for the risk taken:
+
+- **Trend filter:** hold the index only while it is above its 200-day average.
+- **Steady risk:** hold less when prices swing more.
+- **Hedged momentum:** buy the 30 strongest of the 200 most traded shares and sell Nifty 50 futures against them, at NSE's published futures prices.
+
+None of the three passed in both halves of the test. Choose how much to borrow and at what interest to see what leverage would have done, including
+margin calls. The page also shows what each rule says today, and downloads as Excel, PDF or Word. It places no orders.
+
+Company and portfolio reports have a **Trend, size and borrowing** section that applies the same rules to each share.
+`valuation-agent train` repeats the test.
+
 ## Forecast prices
 
 A small transformer reads each stock's last 64 weekly and month-end prices and returns a range for each of the next six months. It

@@ -127,6 +127,7 @@ function render(job) {
   ]));
   showPerformance(r, job.symbol);
   drawBlocks($("factors"), r.factors);
+  drawBlocks($("rules"), r.rules);
   table($("forecast"), r.forecast.map((f) => [
     [f.date], [rupees(f.price), "n"], [`${rupees(f.low)} to ${rupees(f.high)}`, "n"], [percent(f.chance_of_rise), "n"],
   ]));

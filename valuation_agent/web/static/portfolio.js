@@ -3,7 +3,7 @@ const assets = document.currentScript.src.replace(/portfolio\.js.*$/, "");
 let listed = null; // [{symbol, name, price}] of every company
 let reader = null; // text recognition, started on the first picture
 
-const tabs = [$("tab-company"), $("tab-portfolio")];
+const tabs = [$("tab-company"), $("tab-portfolio"), $("tab-lab")];
 function select(tab, focus) {
   for (const t of tabs) {
     const on = t === tab;
@@ -16,7 +16,12 @@ function select(tab, focus) {
 for (const t of tabs) {
   t.addEventListener("click", () => select(t));
   t.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") select(tabs[1 - tabs.indexOf(t)], true);
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (step) {
+      const next = tabs[(tabs.indexOf(t) + step + tabs.length) % tabs.length];
+      select(next, true);
+      next.click();
+    }
   });
 }
 
