@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from . import charts, models, performance, rendering
+from . import charts, factors, models, performance, rendering
 from .models import DCFInputs, ExcessReturnInputs
 from .quick import Valuation
 from .rendering import Report, Section, Table, amount, months_on, pct, rupees, signed
@@ -68,6 +68,8 @@ def sections(v: Valuation) -> list[Section]:
         out.append(fc)
     if v.performance:
         out.append(performance_section(v))
+    if v.factor_record or v.factors or v.quality:
+        out.append(factors.section(v.symbol, v.factors, v.quality, v.factor_record))
     if v.figures:
         header, rows = v.figures
         out.append(Section("Figures used", [Table(header, [[r[0]] + [amount(x) for x in r[1:]] for r in rows])]))

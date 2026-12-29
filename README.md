@@ -3,12 +3,16 @@
 Enter a stock symbol, get a valuation and a six-month price forecast as an Excel, PDF or Word file. Everything runs on
 your own computer, with no paid API. The app answers only to the computer it runs on.
 
-```bash
-pip install -e .
-valuation-agent serve
-```
+1. Install [Python](https://www.python.org/downloads/) 3.11 or later. On Windows, tick **Add python.exe to PATH** in the installer.
+2. On this repository's GitHub page, choose **Code > Download ZIP**, and unzip it.
+3. Double-click **`start.bat`** on Windows or **`start.command`** on a Mac. On Linux, run `./start.command`.
 
-Then open http://127.0.0.1:8000 on the same computer. The very first report takes around five minutes, because it downloads a year of NSE's daily files; each further year for beta adds
+The first start takes a few minutes to install. Then your browser opens the app, normally at http://127.0.0.1:8000. That address works only on the
+same computer, and only while the window that opened stays open. If a Mac refuses to open the file, right-click it and choose **Open**.
+
+Or from a terminal in the project folder: `pip install -e .`, then `valuation-agent serve`.
+
+The very first report takes around five minutes, because it downloads a year of NSE's daily files; each further year for beta adds
 about four. After that, the first report of a day takes under a minute and later ones seconds.
 
 | Command | What it does |
@@ -61,6 +65,21 @@ The rules only see recent results. In a sample of 73 companies they came within 
 Indian shares are priced for growth that recent results do not show. Outside that range the report withholds the value and gives
 the growth the price implies instead, unless you enter your own assumptions. So a value being shown means the rules roughly fit, not
 that they are right. Insurers, loss-making companies and new listings get a price forecast but no valuation.
+
+## Factor strategy
+
+Every company and portfolio report scores each share on four factors and names the strategy it fits, if any:
+
+- **Value:** how low NSE's published P/E is.
+- **Momentum:** the 6 and 12-month returns, each divided by volatility, as in NSE's own momentum indices.
+- **Low volatility:** how steady the price has been.
+- **Quality:** tests on the latest results: return on equity, borrowings, and profit growth.
+
+The first three are ranks from 0 to 100 among NSE shares that trade over ₹1 crore a day; a strategy takes the top fifth. The report gives the rule for
+when to sell, warns when a cheap share is still falling, and shows how NSE's factor indices have done over the past five years.
+
+The momentum and low-volatility scores were tested monthly on NSE prices from 2016 to 2026, after 0.4% costs each way
+(`valuation-agent train` repeats it). Factor strategies work across a basket of shares, can lag for years, and say little about one share.
 
 ## Forecast prices
 

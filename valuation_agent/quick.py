@@ -19,6 +19,7 @@ import numpy as np
 from . import models
 from .beta import Beta
 from .financials import CRORE_PER_UNIT, parse_number
+from .factors import quality_tests
 from .history import Panel
 from .models import DCFInputs, ExcessReturnInputs, ValuationError
 from .nse import ARCHIVES, NSE, NSEError, _date, dividends_since, share_factor
@@ -85,6 +86,9 @@ class Valuation:
     sources: list[tuple[str, str]] = field(default_factory=list)
     prices: list[tuple[date, float]] = field(default_factory=list)
     performance: dict | None = None
+    factors: dict | None = None  # scores against the market, see factors.py
+    quality: list[tuple[str, str, bool]] = field(default_factory=list)
+    factor_record: list[dict] = field(default_factory=list)
     forecast: list[dict] = field(default_factory=list)
     forecast_note: str = ""
     forecast_report: dict | None = None
@@ -259,6 +263,8 @@ def _fill(v: Valuation, nse: NSE, store: ReportStore, p: Panel, growth, margin, 
         v.sources.append((f"{filings[day].basis} results to {day:%d %B %Y}", filings[day].url))
     year, how = last_twelve_months(filings, end)
     sheet, kind = filings[end].values, filings[end].kind
+    earlier = filings.get(date(end.year - 1, end.month, end.day))
+    v.quality = quality_tests(year, sheet, filings[end].values, earlier and earlier.values, kind)
     header, rows = ["₹ crore", "Income used"], []
     ordered = sorted(filings, reverse=True)
     header += [f"{'Year' if d.month == 3 else 'Half year'} to {d:%b %Y}" for d in ordered]
@@ -431,8 +437,8 @@ def industries(nse: NSE) -> dict[str, str]:
         r = nse._get(f"{ARCHIVES}/content/indices/ind_nifty500list.csv")
         if r.status_code != 200:
             return {}
-        path.write_text(r.text)
-    return {r["Symbol"]: r["Industry"] for r in csv.DictReader(io.StringIO(path.read_text())) if r.get("Symbol")}
+        path.write_text(r.text, encoding="utf-8")
+    return {r["Symbol"]: r["Industry"] for r in csv.DictReader(io.StringIO(path.read_text(encoding="utf-8"))) if r.get("Symbol")}
 
 
 def industry(nse: NSE, symbol: str) -> str:

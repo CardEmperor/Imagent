@@ -108,6 +108,14 @@ def months(p: Panel) -> list[Month]:
     return out
 
 
+def latest(p: Panel) -> Month:
+    """The last date in the panel, whose outcomes are not known yet."""
+    row = len(p.dates) - 1
+    x, usable = features(p, row)
+    stocks = np.flatnonzero(usable)
+    return Month(row, stocks, scaled(x[stocks]), x[stocks], np.full((len(stocks), len(HORIZONS)), np.nan), np.full(len(HORIZONS), np.nan))
+
+
 def new_model(kind: str):
     if kind == "ridge":
         return Ridge(alpha=1000)
@@ -293,18 +301,14 @@ class SavedForecaster:
     def load(cls, panel: Panel, folder: Path = MODEL_DIR) -> SavedForecaster | None:
         if not (folder / "network.onnx").exists():
             return None
-        saved = json.loads((folder / "forecaster.json").read_text())
+        saved = json.loads((folder / "forecaster.json").read_text(encoding="utf-8"))
         return cls(panel, neural.Saved(folder / "network.onnx"), np.array(saved["slope"]),
                    [{True: np.array(b["near_low"]), False: np.array(b["other"])} for b in saved["residuals"]],
                    saved["drift"], saved["report"])
 
     @functools.cached_property
     def _now(self) -> tuple[Month, np.ndarray, np.ndarray]:
-        row = len(self.panel.dates) - 1
-        x, usable = features(self.panel, row)
-        stocks = np.flatnonzero(usable)
-        nothing = np.full((len(stocks), len(HORIZONS)), np.nan)
-        m = Month(row, stocks, scaled(x[stocks]), x[stocks], nothing, nothing[0] if len(stocks) else nothing)
+        m = latest(self.panel)
         centre, width = self.network.predict(*neural.inputs(self.panel, m))
         relative = centre * spreads(m)
         middle = relative.mean(0)
@@ -356,7 +360,7 @@ class Trained:
             "slope": self.slope.round(4).tolist(), "drift": round(self.drift, 6), "report": self.report,
             "comparison": self.comparison,
             "residuals": [{"near_low": np.quantile(b[True], GRID).round(4).tolist(),
-                           "other": np.quantile(b[False], GRID).round(4).tolist()} for b in self.residuals]}, indent=1))
+                           "other": np.quantile(b[False], GRID).round(4).tolist()} for b in self.residuals]}, indent=1), encoding="utf-8")
 
 
 def assess(p: Panel, data: list[Month], b: Backtest, split_year: int) -> tuple[dict, dict, np.ndarray]:

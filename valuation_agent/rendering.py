@@ -37,6 +37,17 @@ class Report:
     footer: str
 
 
+def for_page(sections: list[Section]) -> list[dict]:
+    """The same content as JSON-ready blocks for the web page. Charts are PNG bytes in hexadecimal."""
+    blocks = []
+    for s in sections:
+        for b in s.blocks:
+            kind = "text" if isinstance(b, str) else "chart" if isinstance(b, bytes) else "table" if isinstance(b, Table) else "list"
+            blocks.append({"section": s.title, "kind": kind, "body": b.hex() if kind == "chart" else
+                           {"header": b.header, "rows": b.rows, "words": list(b.words)} if kind == "table" else b})
+    return blocks
+
+
 def pct(x: float | None, digits: int = 1) -> str:
     return "n/a" if x is None else f"{x:.{digits}%}"
 

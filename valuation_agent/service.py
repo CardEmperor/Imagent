@@ -13,10 +13,10 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 from typing import Callable
 
-from . import documents, portfolio, quick, snapshot, workbook
+from . import documents, factors, portfolio, quick, snapshot, workbook
 from .agent import AgentError, run
 from .beta import Beta, compute, daily_panel
-from .forecast import SavedForecaster
+from .forecast import SavedForecaster, latest
 from .history import Panel, build_panel
 from .llm import ChatModel, LLMError
 from .models import DCFInputs
@@ -69,6 +69,7 @@ class Market:
     def __init__(self, cache: Path, beta_years: int = 1):
         self.cache, self.beta_years = cache, beta_years
         self._lock = threading.Lock()
+        self._factors: tuple[date, dict[str, dict], list[dict]] | None = None
         self._betas: tuple[date, dict[str, Beta]] | None = None
         self._loaded: tuple[date, NSE, Panel, SavedForecaster | None] | None = None
 
@@ -88,6 +89,14 @@ class Market:
             if self._betas is None or self._betas[0] != nse.today:
                 self._betas = (nse.today, compute(daily_panel(nse, self.beta_years, log), self.beta_years))
             return self._betas[1]
+
+    def factors(self, log=lambda line: None) -> tuple[dict[str, dict], list[dict]]:
+        """(every share's factor scores, the record of NSE's factor indices)."""
+        nse, panel, _ = self.get(log)
+        with self._lock:
+            if self._factors is None or self._factors[0] != nse.today:
+                self._factors = (nse.today, factors.score_market(nse, panel, latest(panel)), factors.index_record(nse, panel.dates[-1]))
+            return self._factors[1:]
 
     def symbols(self) -> list[tuple[str, str]]:
         """(symbol, name) of every company that traded on the last day, once prices are loaded."""
@@ -223,23 +232,28 @@ class Service:
         nse, panel, forecaster = self.market.get()
         job.step = FIRST_BETA
         betas = self.market.betas()
-        store, estimates = ReportStore(self.store_path), {}
+        job.step = "Scoring shares on value, momentum, quality and volatility"
+        scores, record = self.market.factors()
+        store, estimates, quality = ReportStore(self.store_path), {}, {}
         symbols = [s for s, _, _ in portfolio.clean(job.options["rows"])]
         for n, symbol in enumerate(symbols, 1):
             job.step = f"Reading each company's results: {n} of {len(symbols)}"
             try:
-                estimates[symbol] = quick.value_company(nse, store, panel, symbol, betas=betas).value
+                v = quick.value_company(nse, store, panel, symbol, betas=betas)
+                estimates[symbol], quality[symbol] = v.value, v.quality
             except NSEError:  # not listed: the report says so
                 pass
         job.step = "Writing the report"
         names = dict(self.market.symbols())
-        return portfolio.analyse(job.options["rows"], snapshot.take(nse, panel, forecaster, names, estimates, betas, symbols))
+        return portfolio.analyse(job.options["rows"], snapshot.take(nse, panel, forecaster, names, estimates, betas, scores, quality, record, symbols))
 
     def _value(self, job: Job) -> Valuation:
         job.step = "Loading market prices. The first report of the day takes a minute or two."
         nse, panel, forecaster = self.market.get()
         job.step = FIRST_BETA
         betas = self.market.betas()
+        job.step = "Scoring shares on value, momentum, quality and volatility"
+        scores, record = self.market.factors()
         store = ReportStore(self.store_path)
         started = time.monotonic()
         if job.options["detailed"]:
@@ -256,4 +270,5 @@ class Service:
             v = quick.value_company(nse, store, panel, job.symbol, job.options["growth"], job.options["margin"], betas=betas)
         job.step = "Forecasting the share price"
         add_forecast(v, forecaster)
+        v.factors, v.factor_record = scores.get(v.symbol), record
         return v

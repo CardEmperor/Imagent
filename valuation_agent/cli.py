@@ -17,6 +17,9 @@ from .tools import workbench
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")  # some Windows consoles have no rupee sign
     p = argparse.ArgumentParser(prog="valuation-agent", description="Value an NSE-listed company from its filings.")
     p.add_argument("--cache", type=Path, default=Path.home() / ".cache" / "valuation-agent")
     commands = p.add_subparsers(dest="command", required=True)
@@ -42,7 +45,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--margin", type=float, help="operating margin, or return on equity for lenders, as a decimal")
     r.add_argument("--out", type=Path, default=Path("valuations"))
     w = commands.add_parser("serve", help="run the web application, on this computer only")
-    w.add_argument("--port", type=int, default=8000)
+    w.add_argument("--port", type=int, help="default: 8000, or the next free one")
+    w.add_argument("--no-browser", action="store_true", help="do not open the page in a browser")
     w.add_argument("--detailed", action="store_true", help="also offer reports by a language model")
     add_model_options(w)
     z = commands.add_parser("beta", help="beta of every NSE stock, or the ones named, from daily bhavcopy files, as CSV")
@@ -86,8 +90,8 @@ def main(argv: list[str] | None = None) -> int:
 
     args.out.mkdir(parents=True, exist_ok=True)
     stem = args.out / f"{bench.symbol}_{bench.quote['date']}"
-    stem.with_suffix(".json").write_text(json.dumps(record(bench), indent=2, ensure_ascii=False))
-    stem.with_suffix(".md").write_text(markdown(bench))
+    stem.with_suffix(".json").write_text(json.dumps(record(bench), indent=2, ensure_ascii=False), encoding="utf-8")
+    stem.with_suffix(".md").write_text(markdown(bench), encoding="utf-8")
     print(stem.with_suffix(".md"))
     return 0
 
@@ -116,6 +120,8 @@ def report(args) -> int:
     nse, panel, forecaster = market.get(log)
     v = quick.value_company(nse, ReportStore(args.cache), panel, symbol, args.growth, args.margin, betas=market.betas(log))
     add_forecast(v, forecaster)
+    scores, v.factor_record = market.factors(log)
+    v.factors = scores.get(symbol)
     args.out.mkdir(parents=True, exist_ok=True)
     for kind in args.format or FORMATS:
         path = args.out / f"{symbol.replace('&', 'and')}_{v.price_date}.{kind}"
@@ -126,8 +132,7 @@ def report(args) -> int:
 
 def serve(args) -> int:
     import threading
-
-    import waitress
+    import webbrowser
 
     from .service import Service
     from .web import create_app
@@ -137,19 +142,45 @@ def serve(args) -> int:
         model = ChatModel(args.base_url, args.model, os.environ.get("VALUATION_LLM_API_KEY", ""))
         model.check()
     service = Service(args.cache, model, args.context, beta_years=args.beta_years)
+    server = listen(create_app(service), args.port)
+    if server is None:
+        return fail(f"port {args.port} is in use, perhaps by another copy of this app; leave out --port to use a free one"
+                    if args.port else "ports 8000 to 8019 are all in use; choose another with --port")
     service.start()
 
     def warm() -> None:
         try:
             service.market.betas(log)
+            service.market.factors(log)
             log("market prices and betas are ready")
         except NSEError as e:
             log(f"could not load market prices yet: {e}")
 
     threading.Thread(target=warm, daemon=True).start()
-    log(f"open http://127.0.0.1:{args.port} on this computer")
-    waitress.serve(create_app(service), host="127.0.0.1", port=args.port, threads=8, ident=None)
+    address = f"http://127.0.0.1:{server.effective_port}"
+    log(f"The app is running at {address}\nKeep this window open while you use it. To stop, press Ctrl+C or close the window.")
+    if not args.no_browser:
+        webbrowser.open(address)
+    server.run()
     return 0
+
+
+def listen(app, port: int | None):
+    """A server on this computer only, on `port` or the first free one from 8000; None if there is none."""
+    import socket
+
+    import waitress
+
+    for p in [port] if port else range(8000, 8020):
+        with socket.socket() as probe:  # on Windows, binding alone can succeed on a port already in use
+            probe.settimeout(1)
+            if probe.connect_ex(("127.0.0.1", p)) == 0:
+                continue
+        try:
+            return waitress.create_server(app, host="127.0.0.1", port=p, threads=8, ident=None)
+        except OSError:
+            continue
+    return None
 
 
 def betas(args) -> int:
@@ -169,7 +200,7 @@ def betas(args) -> int:
         else:
             log(f"no beta for {s}: not on NSE, or under {MIN_DAYS} daily returns")
     if args.out:
-        args.out.write_text(text.getvalue())
+        args.out.write_text(text.getvalue(), encoding="utf-8")
         print(args.out)
     else:
         print(text.getvalue(), end="")
@@ -177,7 +208,8 @@ def betas(args) -> int:
 
 
 def retrain(args) -> int:
-    from .forecast import MODEL_DIR, train
+    from .factors import TESTED, test_rules
+    from .forecast import MODEL_DIR, months, train
     from .history import build_panel
 
     try:
@@ -191,6 +223,7 @@ def retrain(args) -> int:
     first = args.since + 3
     trained = train(panel, first, first + (panel.dates[-1].year - first + 2) // 2, log)
     trained.save()
+    TESTED.write_text(json.dumps(test_rules(panel, months(panel)), indent=1), encoding="utf-8")
     print(json.dumps(trained.comparison, indent=2))
     print(MODEL_DIR)
     return 0
@@ -232,8 +265,8 @@ def forecast(args) -> int:
         text = monthly.report(day, end, matches, unchecked, args.within, args.max_debt, args.min_market_cap,
                               model, done, failed)
         stem = args.out / f"low_debt_near_52w_low_{day}"
-    Path(f"{stem}.md").write_text(text)
-    Path(f"{stem}.csv").write_text(monthly.to_csv(day, closes, done))
+    Path(f"{stem}.md").write_text(text, encoding="utf-8")
+    Path(f"{stem}.csv").write_text(monthly.to_csv(day, closes, done), encoding="utf-8")
     print(f"{stem}.md")
     return 0
 

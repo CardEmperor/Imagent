@@ -41,7 +41,7 @@ def closes(nse: NSE, day: date) -> dict | None:
     """{"close": {symbol: price}, "value": {symbol: crore}, "nifty": x}, or None if NSE was shut."""
     path = nse.dir / f"closes_{day:%Y%m%d}.json"
     if path.exists():
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     if day >= date(2024, 7, 8):  # the CM-UDiFF common bhavcopy
         raw = nse.dir / f"BhavCopy_NSE_CM_0_0_0_{day:%Y%m%d}_F_0000.csv"
         had = raw.exists()
@@ -70,7 +70,7 @@ def closes(nse: NSE, day: date) -> dict | None:
                     out["close"][r[symbol]] = float(r[close])
                     out["value"][r[symbol]] = round(float(r[value]) / 1e7, 4)
     if out or (nse.today - day).days > 7:
-        path.write_text(json.dumps(out))
+        path.write_text(json.dumps(out), encoding="utf-8")
         if not had and (nse.today - day).days > 10:  # what is needed is kept; years of whole files would fill the disk
             raw.unlink(missing_ok=True)
     return out
@@ -107,11 +107,11 @@ def market_actions(nse: NSE, first: date, last: date) -> dict[str, list[Corporat
         start, end = max(first, date(year, 1, 1)), min(last, date(year, 12, 31))
         path = nse.dir / f"actions_all_{start}_{end}.json"
         if path.exists():
-            rows = json.loads(path.read_text())
+            rows = json.loads(path.read_text(encoding="utf-8"))
         else:
             rows = nse._api("corporates-corporateActions", index="equities",
                             from_date=f"{start:%d-%m-%Y}", to_date=f"{end:%d-%m-%Y}")
-            path.write_text(json.dumps(rows))
+            path.write_text(json.dumps(rows), encoding="utf-8")
         for r in rows:
             if (d := _date(r.get("exDate") or "")) and r.get("symbol"):
                 out.setdefault(r["symbol"], []).append(CorporateAction(d, r.get("subject") or ""))
@@ -125,9 +125,9 @@ def renames(nse: NSE) -> list[tuple[date, str, str]]:
         r = nse._get(f"{ARCHIVES}/content/equities/symbolchange.csv")
         if r.status_code != 200:
             raise NSEError(f"NSE's list of symbol changes returned HTTP {r.status_code}")
-        path.write_text(r.content.decode("utf-8", "replace"))
+        path.write_text(r.content.decode("utf-8", "replace"), encoding="utf-8")
     out = []
-    for row in list(csv.reader(io.StringIO(path.read_text())))[1:]:
+    for row in list(csv.reader(io.StringIO(path.read_text(encoding="utf-8"))))[1:]:
         if len(row) >= 4 and (d := _date(row[3])):
             out.append((d, row[1].strip(), row[2].strip()))
     return sorted(out)

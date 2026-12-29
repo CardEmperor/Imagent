@@ -6,7 +6,7 @@ import base64
 
 from flask import Flask, Response, abort, jsonify, render_template, request
 
-from .. import charts, documents, performance, portfolio
+from .. import charts, documents, factors, performance, portfolio, rendering
 from ..nse import NSEError
 from ..quick import Valuation
 from ..service import FORMATS, Busy, Job, Service
@@ -147,4 +147,6 @@ def summary_of(v: Valuation) -> dict:
             "returns": v.performance["returns"], "indicators": performance.indicators(v.performance, v.price),
             "footnote": performance.footnote(v.performance)}
         if v.performance else None,
+        "factors": rendering.for_page([factors.section(v.symbol, v.factors, v.quality, v.factor_record)])
+        if v.factor_record or v.factors or v.quality else [],
     }

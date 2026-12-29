@@ -1,4 +1,4 @@
-// The portfolio page. Uses $, element, fill, show and request from app.js, and parseHoldings from holdings.js.
+// The portfolio page. Uses $, element, fill, show, request and drawBlocks from app.js, and parseHoldings from holdings.js.
 const assets = document.currentScript.src.replace(/portfolio\.js.*$/, "");
 let listed = null; // [{symbol, name, price}] of every company
 let reader = null; // text recognition, started on the first picture
@@ -185,44 +185,6 @@ function download(kind, label, result) {
   return link;
 }
 
-const bytes = (hex) => Uint8Array.from(hex.match(/../g), (x) => parseInt(x, 16));
-let pictures = [];
-
-function draw({ page }) {
-  pictures.forEach(URL.revokeObjectURL);
-  pictures = [];
-  let section = "";
-  const nodes = [];
-  for (const block of page.blocks) {
-    if (block.section !== section) nodes.push(element("h3", (section = block.section)));
-    if (block.kind === "text") nodes.push(element("p", block.body));
-    if (block.kind === "list") {
-      const list = document.createElement("ul");
-      list.append(...block.body.map((x) => element("li", x)));
-      nodes.push(list);
-    }
-    if (block.kind === "chart") {
-      const image = document.createElement("img");
-      image.src = URL.createObjectURL(new Blob([bytes(block.body)], { type: "image/png" }));
-      pictures.push(image.src);
-      image.alt = `${section}, as a chart. The tables have the figures.`;
-      nodes.push(image);
-    }
-    if (block.kind === "table") {
-      const { header, rows, words } = block.body;
-      const style = (i) => (i && !words.includes(i) ? "n" : "");
-      const grid = document.createElement("table"), head = document.createElement("tr");
-      head.append(...header.map((h, i) => Object.assign(element("th", h, style(i)), { scope: "col" })));
-      grid.createTHead().append(head);
-      fill(grid.createTBody(), rows.map((r) => r.map((x, i) => [x, style(i)])));
-      const scroll = element("div", "", "scroll");
-      scroll.append(grid);
-      nodes.push(scroll);
-    }
-  }
-  $("portfolio-body").replaceChildren(...nodes);
-}
-
 $("holdings-form").addEventListener("submit", (event) => {
   event.preventDefault();
   busy(async () => {
@@ -232,7 +194,7 @@ $("holdings-form").addEventListener("submit", (event) => {
     try {
       progress("Starting…");
       const result = await analyse(rows);
-      draw(result);
+      drawBlocks($("portfolio-body"), result.page.blocks);
       $("portfolio-headline").textContent = result.page.headline;
       $("portfolio-downloads").replaceChildren(download("xlsx", "Excel", result), download("pdf", "PDF", result), download("docx", "Word", result));
       $("portfolio-report").hidden = false;

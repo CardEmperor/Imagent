@@ -179,13 +179,13 @@ class ReportStore:
             return self._open[report_id]
         text_file = self.dir / f"{report_id}.json"
         if text_file.exists():
-            saved = json.loads(text_file.read_text())
+            saved = json.loads(text_file.read_text(encoding="utf-8"))
         else:
             body, content_type, _ = fetch(source, session)
             is_pdf = "html" not in content_type.lower()
             pages = self._extract(_pdf_bytes(body, source), source) if is_pdf else html_pages(body)
             saved = {"pages": pages, "is_pdf": is_pdf}
-            text_file.write_text(json.dumps(saved))
+            text_file.write_text(json.dumps(saved), encoding="utf-8")
         return self._add(Report(report_id, source, **saved))
 
     def open_file(self, path: Path) -> Report:
