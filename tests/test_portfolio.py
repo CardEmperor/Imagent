@@ -18,7 +18,7 @@ NIFTY = 25000 * np.exp(np.cumsum(rng.normal(0, .015, N)))
 
 
 def company(closes, name="Name Ltd", sector="Power", traded=1e9, **more):
-    return {"beta": None, "name": name, "sector": sector, "traded": traded, "estimate": None, "forecast": None,
+    return {"beta": None, "factors": None, "quality": [], "name": name, "sector": sector, "traded": traded, "estimate": None, "forecast": None,
             "closes": [None if np.isnan(x) else float(x) for x in closes], **more}
 
 

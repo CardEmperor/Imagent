@@ -68,6 +68,44 @@ function showPerformance(r, symbol) {
   fill($("indicators").tBodies[0], p.indicators.map(([name, value, meaning]) => [[name], [value, "n"], [meaning]]));
 }
 
+const pictures = new Map(); // object URLs to release, by the element that shows them
+
+// Sections of text, lists, tables and charts, as sent by the server.
+function drawBlocks(target, blocks) {
+  (pictures.get(target) || []).forEach(URL.revokeObjectURL);
+  const urls = [], nodes = [];
+  let section = "";
+  for (const block of blocks) {
+    if (block.section !== section) nodes.push(element("h3", (section = block.section)));
+    if (block.kind === "text") nodes.push(element("p", block.body));
+    if (block.kind === "list") {
+      const list = document.createElement("ul");
+      list.append(...block.body.map((x) => element("li", x)));
+      nodes.push(list);
+    }
+    if (block.kind === "chart") {
+      const image = document.createElement("img");
+      image.src = URL.createObjectURL(new Blob([Uint8Array.from(block.body.match(/../g), (x) => parseInt(x, 16))], { type: "image/png" }));
+      urls.push(image.src);
+      image.alt = `${section}, as a chart. The tables have the figures.`;
+      nodes.push(image);
+    }
+    if (block.kind === "table") {
+      const { header, rows, words } = block.body;
+      const style = (i) => (i && !words.includes(i) ? "n" : "");
+      const grid = document.createElement("table"), head = document.createElement("tr");
+      head.append(...header.map((h, i) => Object.assign(element("th", h, style(i)), { scope: "col" })));
+      grid.createTHead().append(head);
+      fill(grid.createTBody(), rows.map((r) => r.map((x, i) => [x, style(i)])));
+      const scroll = element("div", "", "scroll");
+      scroll.append(grid);
+      nodes.push(scroll);
+    }
+  }
+  pictures.set(target, urls);
+  target.replaceChildren(...nodes);
+}
+
 function render(job) {
   const r = job.report;
   $("name").textContent = `${r.name} (${job.symbol})`;
@@ -88,6 +126,7 @@ function render(job) {
     [c.name[0].toUpperCase() + c.name.slice(1)], [rupees(c.value), "n"], [signed(c.value / r.price - 1), "n"], [c.rationale],
   ]));
   showPerformance(r, job.symbol);
+  drawBlocks($("factors"), r.factors);
   table($("forecast"), r.forecast.map((f) => [
     [f.date], [rupees(f.price), "n"], [`${rupees(f.low)} to ${rupees(f.high)}`, "n"], [percent(f.chance_of_rise), "n"],
   ]));

@@ -11,7 +11,7 @@ from datetime import date
 
 import numpy as np
 
-from . import charts, performance, rendering
+from . import charts, factors, performance, rendering
 from .rendering import DISCLAIMER, Report, Section, Table, pct, rupees, signed
 
 MAX_HOLDINGS = 100
@@ -37,6 +37,8 @@ class Holding:
     weight: float = 0.0
     risk: float | None = None  # share of the portfolio's volatility
     performance: dict = field(default_factory=dict)
+    factors: dict | None = None
+    quality: list = field(default_factory=list)
 
     @property
     def value(self) -> float:
@@ -62,6 +64,7 @@ class Portfolio:
     left_out: list[str]  # too new to be in the history
     performance: dict
     sectors: list[tuple[str, float]]
+    factor_record: list[dict] = field(default_factory=list)
 
     @property
     def value(self) -> float:
@@ -107,7 +110,8 @@ def clean(rows) -> list[tuple[str, float | None, float | None]]:
 
 
 def analyse(rows, snapshot: dict) -> Portfolio:
-    """`snapshot`: {"dates", "nifty", "companies": {symbol: {"name", "sector", "closes", "traded", "beta", "estimate", "forecast"}}}."""
+    """`snapshot`: {"dates", "nifty", "companies": {symbol: {"name", "sector", "closes", "traded", "beta", "factors", "quality", "estimate",
+    "forecast"}}, "factor_record"}."""
     entered, companies = clean(rows), snapshot["companies"]
     dates = [date.fromisoformat(d) for d in snapshot["dates"]]
     nifty = np.array(snapshot["nifty"], float)
@@ -123,7 +127,8 @@ def analyse(rows, snapshot: dict) -> Portfolio:
         price = float(closes[-1])
         holdings.append(Holding(symbol, c["name"], c.get("sector") or "Not classified", price,
                                 EQUAL / price if equal else quantity, cost, closes, c["traded"], c.get("estimate"), c.get("forecast"),
-                                performance=performance.measure(dates, closes, nifty, daily=c.get("beta"))))
+                                performance=performance.measure(dates, closes, nifty, daily=c.get("beta")),
+                                factors=c.get("factors"), quality=c.get("quality") or []))
     total = sum(h.value for h in holdings)
     for h in holdings:
         h.weight = h.value / total
@@ -150,7 +155,7 @@ def analyse(rows, snapshot: dict) -> Portfolio:
     for h in holdings:
         sectors[h.sector] = sectors.get(h.sector, 0) + h.weight
     return Portfolio(dates, holdings, unknown, equal, nifty, history, left_out, performance.measure(dates, history, nifty, daily=daily),
-                     sorted(sectors.items(), key=lambda x: -x[1]))
+                     sorted(sectors.items(), key=lambda x: -x[1]), snapshot.get("factor_record") or [])
 
 
 def _filled(closes: np.ndarray) -> np.ndarray:
@@ -274,7 +279,12 @@ def sections(p: Portfolio) -> list[Section]:
         outlook_table(p),
         "The rule-based value applies fixed rules to recent results. It is shown only where those rules fit the company. The range comes "
         "from a neural network that sees past prices only; about four in five prices have ended inside such ranges."]))
+    out.append(factor_section(p))
     return out
+
+
+def factor_section(p: Portfolio) -> Section:
+    return factors.portfolio_section([(h.symbol, h.weight, h.factors, h.quality) for h in p.holdings], p.factor_record)
 
 
 def report(p: Portfolio) -> Report:
@@ -355,6 +365,9 @@ def xlsx(p: Portfolio) -> bytes:
     s.write_string(n + 5, 0, performance.FOOTNOTE.format(what="share"), f["text"])
     s.freeze_panes(1, 1)
 
+    from .workbook import write_section
+    write_section(book.add_worksheet("Factors"), f, factor_section(p))
+
     s = book.add_worksheet("Sectors")
     s.set_column(0, 0, 36)
     s.write_string(0, 0, "Sector", f["headleft"])
@@ -383,11 +396,4 @@ FORMATS = {"xlsx": xlsx, "pdf": pdf, "docx": docx}
 
 
 def for_page(p: Portfolio) -> dict:
-    """What the web page shows, as JSON-ready values. Charts are PNG bytes in hexadecimal."""
-    blocks = []
-    for s in sections(p):
-        for b in s.blocks:
-            kind = ("text" if isinstance(b, str) else "chart" if isinstance(b, bytes) else "table" if isinstance(b, Table) else "list")
-            blocks.append({"section": s.title, "kind": kind, "body": b.hex() if kind == "chart" else
-                           {"header": b.header, "rows": b.rows, "words": list(b.words)} if kind == "table" else b})
-    return {"headline": headline(p), "blocks": blocks, "price_date": p.dates[-1].isoformat()}
+    return {"headline": headline(p), "blocks": rendering.for_page(sections(p)), "price_date": p.dates[-1].isoformat()}

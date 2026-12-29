@@ -120,6 +120,8 @@ def report(args) -> int:
     nse, panel, forecaster = market.get(log)
     v = quick.value_company(nse, ReportStore(args.cache), panel, symbol, args.growth, args.margin, betas=market.betas(log))
     add_forecast(v, forecaster)
+    scores, v.factor_record = market.factors(log)
+    v.factors = scores.get(symbol)
     args.out.mkdir(parents=True, exist_ok=True)
     for kind in args.format or FORMATS:
         path = args.out / f"{symbol.replace('&', 'and')}_{v.price_date}.{kind}"
@@ -149,6 +151,7 @@ def serve(args) -> int:
     def warm() -> None:
         try:
             service.market.betas(log)
+            service.market.factors(log)
             log("market prices and betas are ready")
         except NSEError as e:
             log(f"could not load market prices yet: {e}")
@@ -205,7 +208,8 @@ def betas(args) -> int:
 
 
 def retrain(args) -> int:
-    from .forecast import MODEL_DIR, train
+    from .factors import TESTED, test_rules
+    from .forecast import MODEL_DIR, months, train
     from .history import build_panel
 
     try:
@@ -219,6 +223,7 @@ def retrain(args) -> int:
     first = args.since + 3
     trained = train(panel, first, first + (panel.dates[-1].year - first + 2) // 2, log)
     trained.save()
+    TESTED.write_text(json.dumps(test_rules(panel, months(panel)), indent=1), encoding="utf-8")
     print(json.dumps(trained.comparison, indent=2))
     print(MODEL_DIR)
     return 0

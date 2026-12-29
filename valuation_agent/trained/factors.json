@@ -1,0 +1,17 @@
+{
+ "from": "2016-02-29",
+ "to": "2026-12-24",
+ "cost": 0.004,
+ "every liquid share": {
+  "return": 0.1546,
+  "worst": -0.5746
+ },
+ "momentum": {
+  "return": 0.2567,
+  "worst": -0.3225
+ },
+ "low_volatility": {
+  "return": 0.1411,
+  "worst": -0.2517
+ }
+}

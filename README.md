@@ -66,6 +66,21 @@ Indian shares are priced for growth that recent results do not show. Outside tha
 the growth the price implies instead, unless you enter your own assumptions. So a value being shown means the rules roughly fit, not
 that they are right. Insurers, loss-making companies and new listings get a price forecast but no valuation.
 
+## Factor strategy
+
+Every company and portfolio report scores each share on four factors and names the strategy it fits, if any:
+
+- **Value:** how low NSE's published P/E is.
+- **Momentum:** the 6 and 12-month returns, each divided by volatility, as in NSE's own momentum indices.
+- **Low volatility:** how steady the price has been.
+- **Quality:** tests on the latest results: return on equity, borrowings, and profit growth.
+
+The first three are ranks from 0 to 100 among NSE shares that trade over ₹1 crore a day; a strategy takes the top fifth. The report gives the rule for
+when to sell, warns when a cheap share is still falling, and shows how NSE's factor indices have done over the past five years.
+
+The momentum and low-volatility scores were tested monthly on NSE prices from 2016 to 2026, after 0.4% costs each way
+(`valuation-agent train` repeats it). Factor strategies work across a basket of shares, can lag for years, and say little about one share.
+
 ## Forecast prices
 
 A small transformer reads each stock's last 64 weekly and month-end prices and returns a range for each of the next six months. It

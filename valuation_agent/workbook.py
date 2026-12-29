@@ -8,10 +8,10 @@ from datetime import date
 import xlsxwriter
 from xlsxwriter.utility import xl_rowcol_to_cell as cell
 
-from . import charts, performance
+from . import charts, factors, performance
 from .documents import CASES, forecast_dates, headline
 from .models import DCFInputs, ExcessReturnInputs
-from .rendering import DISCLAIMER
+from .rendering import DISCLAIMER, Section, Table
 from .quick import Valuation
 
 DCF_ROWS = [  # field, label, format
@@ -81,6 +81,8 @@ def xlsx(v: Valuation) -> bytes:
         s.freeze_panes(1, 0)
     if v.performance:
         _performance(book.add_worksheet("Performance"), f, v)
+    if v.factor_record or v.factors or v.quality:
+        write_section(book.add_worksheet("Factors"), f, factors.section(v.symbol, v.factors, v.quality, v.factor_record))
     if v.prices:
         s = book.add_worksheet("Prices")
         s.set_column(0, 1, 16)
@@ -114,6 +116,30 @@ def xlsx(v: Valuation) -> bytes:
         s.write_string(len(v.sources) + 1, 1, v.discount["rationale"], f["wrap"])
     book.close()
     return out.getvalue()
+
+
+def write_section(s, f, section: Section) -> None:
+    """A section's text and tables, one under the other."""
+    s.set_column(0, 0, 30)
+    s.set_column(1, 1, 46)
+    s.set_column(2, 6, 22)
+    row = 0
+    for b in section.blocks:
+        if isinstance(b, Table):
+            for c, h in enumerate(b.header):
+                s.write_string(row, c, h, f["headleft"])
+            for cells in b.rows:
+                row += 1
+                for c, x in enumerate(cells):
+                    s.write_string(row, c, x, f["wrap"])
+            row += 2
+            continue
+        for line in [b] if isinstance(b, str) else b:
+            s.merge_range(row, 0, row, 4, "", f["wrap"])
+            s.write_string(row, 0, line, f["wrap"])
+            s.set_row(row, 15 * (len(line) // 125 + 1))
+            row += 1
+        row += 1
 
 
 def _performance(s, f, v: Valuation) -> None:

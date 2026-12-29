@@ -207,6 +207,7 @@ def reports():
            value({SEP: holding(), MAR: holding(), "30-SEP-2025": holding()}, price=500)]
     for v in out:
         v.forecast, v.forecast_note = FORECAST, "Note."
+        v.factors, v.factor_record = SCORES, RECORD
         v.summary.append('=HYPERLINK("http://example.com") <b>& "text"')
     return out
 
@@ -231,6 +232,8 @@ def test_workbook_shows_the_value_and_links_it_to_formulas():
         assert live["C8"].value.startswith("=Model!") and live["B11"].value.startswith("=SUMPRODUCT")
 
 
+SCORES = {"value": 91, "momentum": 12, "low_volatility": 50, "pe": 8.0}
+RECORD = [{"strategy": s, "index": s, "return": r, "worst": -.2, "ahead": a, "years": 5} for s, r, a in (("Value", .2, .8), ("Market", .08, None))]
 BETA = Beta(1.4, .5, 245, 1)
 
 
@@ -253,6 +256,9 @@ class FakeMarket:
 
     def betas(self, log=None):
         return {"TEST": BETA}
+
+    def factors(self, log=None):
+        return {"TEST": SCORES}, RECORD
 
     def symbols(self):
         return [("INFY", "Infosys Limited"), ("TEST", "Test & Sons Ltd")]
@@ -286,6 +292,8 @@ def test_web_report_from_request_to_download(client):
     shown = {name: x for name, x, _ in job["report"]["performance"]["indicators"]}
     assert shown["Beta, daily returns over 1 year"] == "1.40" and "Weekly beta¹" in shown
     assert job["report"]["performance"]["footnote"].startswith("¹ Weekly beta")
+    text = str(job["report"]["factors"])
+    assert "TEST fits a value and quality strategy. But its momentum" in text and "Wait before buying" in text and "Value led" in text
     for kind, start in (("pdf", b"%PDF"), ("xlsx", b"PK"), ("docx", b"PK")):
         r = client.get(f"/reports/{job['id']}.{kind}")
         assert r.data.startswith(start) and f"TEST_2026-12-24.{kind}" in r.headers["Content-Disposition"]

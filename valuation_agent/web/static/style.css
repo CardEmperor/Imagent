@@ -65,8 +65,8 @@ textarea { resize: vertical; display: block; margin-bottom: 8px; }
 #rows input { min-width: 110px; padding: 7px 9px; }
 #rows tr.check input { border-color: var(--warn-line); background: var(--warn); }
 #rows button { padding: 5px 10px; font-weight: 400; }
-#portfolio-body ul { padding-left: 20px; }
-#portfolio-body li { margin-bottom: 6px; }
+#portfolio-body ul, #factors ul { padding-left: 20px; }
+#portfolio-body li, #factors li { margin-bottom: 6px; }
 #reading { margin: 14px 0 0; }
 @media (max-width: 640px) {
   /* Each holding becomes a card: symbol and Remove, then quantity and price, then the company. */
