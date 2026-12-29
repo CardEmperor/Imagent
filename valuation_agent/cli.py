@@ -208,6 +208,7 @@ def betas(args) -> int:
 
 
 def retrain(args) -> int:
+    from . import lab
     from .factors import TESTED, test_rules
     from .forecast import MODEL_DIR, months, train
     from .history import build_panel
@@ -224,6 +225,7 @@ def retrain(args) -> int:
     trained = train(panel, first, first + (panel.dates[-1].year - first + 2) // 2, log)
     trained.save()
     TESTED.write_text(json.dumps(test_rules(panel, months(panel)), indent=1), encoding="utf-8")
+    lab.TESTED.write_text(json.dumps(lab.test(nse, panel, months(panel), log), separators=(",", ":")), encoding="utf-8")
     print(json.dumps(trained.comparison, indent=2))
     print(MODEL_DIR)
     return 0

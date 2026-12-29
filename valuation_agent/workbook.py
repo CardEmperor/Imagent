@@ -8,7 +8,7 @@ from datetime import date
 import xlsxwriter
 from xlsxwriter.utility import xl_rowcol_to_cell as cell
 
-from . import charts, factors, performance
+from . import charts, factors, lab, performance
 from .documents import CASES, forecast_dates, headline
 from .models import DCFInputs, ExcessReturnInputs
 from .rendering import DISCLAIMER, Section, Table
@@ -83,6 +83,8 @@ def xlsx(v: Valuation) -> bytes:
         _performance(book.add_worksheet("Performance"), f, v)
     if v.factor_record or v.factors or v.quality:
         write_section(book.add_worksheet("Factors"), f, factors.section(v.symbol, v.factors, v.quality, v.factor_record))
+    if v.performance:
+        write_section(book.add_worksheet("Trend and borrowing"), f, lab.share_section(v.symbol, v.price, v.performance, lab.Tested.load()))
     if v.prices:
         s = book.add_worksheet("Prices")
         s.set_column(0, 1, 16)
@@ -133,6 +135,10 @@ def write_section(s, f, section: Section) -> None:
                 for c, x in enumerate(cells):
                     s.write_string(row, c, x, f["wrap"])
             row += 2
+            continue
+        if isinstance(b, bytes):
+            s.insert_image(row, 0, "chart.png", {"image_data": io.BytesIO(b), "x_scale": .45, "y_scale": .45})
+            row += 15
             continue
         for line in [b] if isinstance(b, str) else b:
             s.merge_range(row, 0, row, 4, "", f["wrap"])

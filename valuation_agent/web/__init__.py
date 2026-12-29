@@ -6,7 +6,7 @@ import base64
 
 from flask import Flask, Response, abort, jsonify, render_template, request
 
-from .. import charts, documents, factors, performance, portfolio, rendering
+from .. import charts, documents, factors, lab, performance, portfolio, rendering
 from ..nse import NSEError
 from ..quick import Valuation
 from ..service import FORMATS, Busy, Job, Service
@@ -93,6 +93,41 @@ def create_app(service: Service) -> Flask:
         return Response(job.file(kind), mimetype=FORMATS[kind][0],
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
+    def lab_report() -> rendering.Report:
+        tested = lab.Tested.load()
+        if tested is None:
+            raise ValueError("The strategy test is missing. Run `valuation-agent train`.")
+        try:
+            times, rate = float(request.args.get("times", 2)), float(request.args.get("rate", 100 * lab.BORROW)) / 100
+        except ValueError:
+            raise ValueError("Enter numbers.") from None
+        if not (1 <= times <= 4 and 0 <= rate <= .4):
+            raise ValueError("Choose between 1 and 4 times your money, and interest between 0% and 40%.")
+        try:
+            now = service.market.rules()
+        except NSEError:  # the test itself needs no network
+            now = None
+        return lab.report(tested, now, times, rate)
+
+    @app.get("/api/lab")
+    def strategies():
+        try:
+            r = lab_report()
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+        return jsonify(blocks=rendering.for_page(r.sections))
+
+    @app.get("/lab.<kind>")
+    def lab_file(kind: str):
+        if kind not in FORMATS:
+            abort(404)
+        try:
+            r = lab_report()
+        except ValueError as e:
+            return Response(str(e), 400, mimetype="text/plain")
+        body = {"xlsx": lab.xlsx, "pdf": rendering.pdf, "docx": rendering.docx}[kind](r)
+        return Response(body, mimetype=FORMATS[kind][0], headers={"Content-Disposition": f'attachment; filename="strategy_lab.{kind}"'})
+
     def find(job_id: str) -> Job:
         return service.jobs.get(job_id) or abort(404)
 
@@ -149,4 +184,5 @@ def summary_of(v: Valuation) -> dict:
         if v.performance else None,
         "factors": rendering.for_page([factors.section(v.symbol, v.factors, v.quality, v.factor_record)])
         if v.factor_record or v.factors or v.quality else [],
+        "rules": rendering.for_page([lab.share_section(v.symbol, v.price, v.performance, lab.Tested.load())]) if v.performance else [],
     }

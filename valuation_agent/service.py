@@ -13,7 +13,7 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 from typing import Callable
 
-from . import documents, factors, portfolio, quick, snapshot, workbook
+from . import documents, factors, lab, portfolio, quick, snapshot, workbook
 from .agent import AgentError, run
 from .beta import Beta, compute, daily_panel
 from .forecast import SavedForecaster, latest
@@ -70,6 +70,7 @@ class Market:
         self.cache, self.beta_years = cache, beta_years
         self._lock = threading.Lock()
         self._factors: tuple[date, dict[str, dict], list[dict]] | None = None
+        self._rules: tuple[date, dict] | None = None
         self._betas: tuple[date, dict[str, Beta]] | None = None
         self._loaded: tuple[date, NSE, Panel, SavedForecaster | None] | None = None
 
@@ -97,6 +98,14 @@ class Market:
             if self._factors is None or self._factors[0] != nse.today:
                 self._factors = (nse.today, factors.score_market(nse, panel, latest(panel)), factors.index_record(nse, panel.dates[-1]))
             return self._factors[1:]
+
+    def rules(self, log=lambda line: None) -> dict:
+        """What the strategy lab's rules say today."""
+        nse, panel, _ = self.get(log)
+        with self._lock:
+            if self._rules is None or self._rules[0] != nse.today:
+                self._rules = (nse.today, lab.today(nse, panel, latest(panel)))
+            return self._rules[1]
 
     def symbols(self) -> list[tuple[str, str]]:
         """(symbol, name) of every company that traded on the last day, once prices are loaded."""
